@@ -385,7 +385,7 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 | Ollama（ローカル・無料） | `EMBEDDING_PROVIDER=ollama` `EMBEDDING_MODEL=<埋め込みモデル>` `EMBEDDING_DIMENSIONS=<モデル依存>` | 可変 | GPU がない場合は遅い |
 
 - **次元数は最初のマイグレーション前に確定する。** 変更時は列を作り直し、全件を再埋め込みする（Artisan コマンド `ctg:reembed` を用意する）。
-- テキスト生成: `AI_TEXT_PROVIDER=anthropic`、`AI_SUMMARY_MODEL=claude-sonnet-5-5`（要約・関係判定）、`AI_FAST_MODEL=claude-haiku-5-5`（概念の正規化などの軽い処理）。
+- テキスト生成: `AI_TEXT_PROVIDER=gemini`、`AI_SUMMARY_MODEL=gemini-4-hydrogen`（要約・関係判定）、`AI_FAST_MODEL=gemini-3.1-flash-lite`（概念の正規化などの軽い処理）。当初は Anthropic の想定だったが D-0016 で変更した。埋め込みは D-0014 のとおり Gemini（gemini-embedding-2、1536 次元）。
 
 ---
 
@@ -434,3 +434,88 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 影響: CLAUDE.md Phase 2〜3
 
 <!-- agent はこの下に D-0005 から追記する -->
+
+### D-0005: ホストの php で artisan が動かないため、Phase 1 の後処理は Docker の PHP コンテナで実行した
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: ホストの PHP 8.5 に ext-xml / ext-dom が無く、`composer create-project` の依存解決に失敗し、`php artisan`（termwind が DOMDocument を使う）も失敗した。拡張の導入には sudo（`apt install php8.5-xml`）が必要。
+- 決定: `composer create-project` は ext-xml / ext-dom / ext-xmlwriter のプラットフォーム要件を無視して依存だけ取得し、`package:discover`、`key:generate`、`composer require laravel/sail --dev`、`sail:install`、`sail:publish` はローカルにある `laravelsail/php84-composer` コンテナ（UID/GID をホストに合わせる）で実行した。実行環境は Sail（必要な拡張がそろっている）なので、アプリへの影響はない。
+- 却下した案: 人間が sudo で php8.5-xml を入れるまで止まる案（ホスト php を使うのは Phase 1 だけのため）。ホストに別の PHP を入れる案（環境が増える）。
+- 影響: composer.lock は PHP 8.5 で解決した。ホスト php の xml 拡張は未導入のまま（入れればホストの `php artisan` も動く）。
+
+### D-0006: Laravel 13 スケルトンに laravel/sail が含まれないため、dev 依存として追加した
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: Laravel 13 の `composer.json` には laravel/sail が無く、`php artisan sail:install` が存在しなかった。
+- 決定: `composer require laravel/sail --dev` を実行してから、CLAUDE.md の手順どおり `sail:install --with=pgsql` と `sail:publish` を実行した。Sail は PHP 8.6 ランタイム（`docker/8.6/Dockerfile`）を選んだ。
+- 却下した案: Sail を使わずに compose.yaml を手書きする案（CLAUDE.md の前提から外れる）。
+- 影響: composer.json（require-dev）、compose.yaml、docker/
+
+### D-0007: 既存 Sail プロジェクトと衝突しないよう、イメージ名・Vite ポート・compose プロジェクト名を固定した
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: 同じマシンの既存 Sail（`video_manager`）が 80, 5173, 5432, 3306 などを使っている。Sail 既定のイメージ名 `sail-8.x/app` はプロジェクト間で共有されるため、改造した Dockerfile をビルドすると他プロジェクトのイメージタグを上書きするおそれがある。
+- 決定: `compose.yaml` の laravel.test の `image:` を `ctg_1/sail-8.6-app` にし、`.env` に `VITE_PORT=5174` と `COMPOSE_PROJECT_NAME=ctg_1` を追加した。pgsql の `image:` は `postgres:18-alpine` から `pgvector/pgvector:pg18` に変えた（メジャーバージョンを合わせた）。
+- 却下した案: 既定のイメージ名のまま使う案（他プロジェクトのイメージを書き換える危険がある）。
+- 影響: compose.yaml、.env
+
+### D-0008: Laravel が生成した Boost 用の CLAUDE.md / AGENTS.md は取り込まない
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: Laravel 13 のスケルトンには、Laravel Boost の導入を促すブートストラップ文だけの `CLAUDE.md` と `AGENTS.md` が含まれている。
+- 決定: 既存の CLAUDE.md は上書きせず、AGENTS.md も合流から除外した。Boost は導入していない（CLAUDE.md の手順に含まれないため）。付録にその旨を記録した。
+- 却下した案: Boost を導入して CLAUDE.md を生成し直す案（プロジェクトの CLAUDE.md が上書きされる）。
+- 影響: CLAUDE.md 付録
+
+### D-0009: エージェントの操作ミスでホスト上の `php artisan sail:install` が実行され、MySQL が追加されたため元に戻した
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: Windows から `wsl.exe bash -lc` で heredoc を渡した際に引用が外れ、文中のバッククォートがコマンドとして実行された。その結果、ホストで `php artisan sail:install`（既定選択）が走り、compose.yaml に mysql サービスと `sail-mysql` ボリュームが追加され、`.env` が `DB_CONNECTION=mysql` に変わった。コンテナやボリュームは作られておらず、既存 Sail にも影響はない。
+- 決定: mysql サービス・depends_on・ボリューム定義を削除し、`DB_CONNECTION=pgsql` に戻した。今後、文章を含む書き込みはファイル経由で行い、シェルの文字列に埋め込まない。
+- 却下した案: `sail:install --with=pgsql` をやり直す案（pgvector・イメージ名の変更が再び失われる）。
+- 影響: compose.yaml、.env
+
+### D-0010: 開発環境では trustProxies(at: '*') を設定する
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: WSL の Apache2 が `ctg1.localhost` から Sail（127.0.0.1:8081）へリバースプロキシするため、Laravel が X-Forwarded-* ヘッダを信頼する必要がある（D-0004）。
+- 決定: `bootstrap/app.php` の `withMiddleware` に `$middleware->trustProxies(at: '*');` を追加した。ローカル開発専用の設定とする。
+- 却下した案: プロキシの IP を固定する案（Docker のブリッジ経由で送信元 IP が変わりうるため、開発用途では手間に見合わない）。
+- 影響: bootstrap/app.php。本番に出す場合は信頼するプロキシを限定すること。
+
+### D-0011: Apache2 は :80 ではなく :8080 で待ち受ける
+- 日付 / 判断者: 2026-12-19 / human（agent の提案を採用）
+- 文脈: 既存 Sail（`video_manager-laravel.test-1`）が Docker で `0.0.0.0:80` を使用しており、Apache2 が :80 で起動できない。video_manager は稼働を続ける必要がある。
+- 決定: `/etc/apache2/ports.conf` を `Listen 8080` にし、`docker/apache/ctg1.conf` を `<VirtualHost *:8080>` にした。000-default は無効化した。アプリの URL は `http://ctg1.localhost:8080`（`APP_URL` も同じ）。
+- 却下した案: video_manager の `APP_PORT` を変える案（既存プロジェクトに手を入れ、その URL が変わる）。Apache を使わず 8081 に直接アクセスする案（D-0004 の構成から外れる）。
+- 影響: docker/apache/ctg1.conf、.env（APP_URL）、CLAUDE.md の環境欄・Phase 3、D-0004 の「:80」は :8080 と読み替える。
+
+### D-0012: Laravel AI SDK（v1.6.0）の既定プロバイダ・モデル・次元を .env から設定する
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: Phase 4。SDK の既定はテキスト・埋め込みとも openai、埋め込みキャッシュは無効だった。vendor のソースで確認したところ、各プロバイダは `providers.<name>.models.text.{default,cheapest,smartest}` と `providers.<name>.models.embeddings.{default,dimensions}` を読み、未設定ならプロバイダ固有の既定（Anthropic: claude-sonnet-5-5 / claude-haiku-5-5、VoyageAI: voyage-4 / 1024）を使う。
+- 決定: `config/ai.php` の `default` を `AI_TEXT_PROVIDER`（既定 anthropic）、`default_for_embeddings` を `EMBEDDING_PROVIDER`（既定 voyageai）にした。`caching.embeddings.cache=true` にした。anthropic の text モデルを `AI_SUMMARY_MODEL` / `AI_FAST_MODEL` にした。voyageai / openai / ollama の embeddings 設定は、`EMBEDDING_PROVIDER` が一致するときだけ `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` を使う（空なら SDK 既定）。アプリ固有の値は `config/ctg.php` に置いた（§5・§8 の値、`prompt_version=v1`）。
+- 却下した案: 呼び出しごとに provider / model / dimensions を渡す案（設定が散らばり、次元数の不一致を起こしやすい）。
+- 影響: config/ai.php、config/ctg.php、.env / .env.example
+
+### D-0013: Livewire 4（v4.4.13）の既定規約に従う
+- 日付 / 判断者: 2026-12-19 / agent
+- 文脈: Phase 4 手順 4。Livewire 4 は規約が 3 系と異なる。
+- 決定: `config/livewire.php` を公開し、既定のまま使う。`make:livewire` の既定は単一ファイルコンポーネント（sfc、ファイル名に絵文字の接頭辞）。コンポーネントは `resources/views/components` または `resources/views/livewire`、ページは `pages::`（`resources/views/pages`）、レイアウトは `layouts::app`（`resources/views/layouts/app.blade.php`）に置く。
+- 却下した案: クラス形式（`type=class`）に切り替える案（Livewire 4 の推奨から外れるため。必要になった時点で再検討する）。
+- 影響: config/livewire.php。Phase 7 の画面はこの規約で作る。
+
+### D-0014: 埋め込みは Gemini（gemini-embedding-2）を 1536 次元で使う
+- 日付 / 判断者: 2026-12-19 / human（agent の提案から選択）
+- 文脈: 設計書（§8）の推奨は VoyageAI だが、VoyageAI のキーが無い。手元にあるのは Gemini と OpenAI のキー。gemini-embedding-2 の SDK 既定は 3072 次元で、pgvector の `vector` 型の HNSW インデックスの上限（2000 次元）を超える。
+- 決定: `EMBEDDING_PROVIDER=gemini`、`EMBEDDING_MODEL=gemini-embedding-2`、`EMBEDDING_DIMENSIONS=1536`。laravel/ai の GeminiGateway は次元数を `outputDimensionality` として送ることを vendor で確認し、`Str::of('テスト')->toEmbeddings()` が 1536 要素の配列を返すことを確認した。`config/ai.php` の gemini に embeddings 設定を追加し、`config/ai.php` と `config/ctg.php` の既定を gemini / 1536 にした。
+- 却下した案: VoyageAI 1024 次元（キーの新規取得が必要）。OpenAI text-embedding-3-small 1536 次元（動作は確実だが、既存プロジェクトと同じ Gemini を選んだ）。3072 次元のまま halfvec を使う案（スキーマが設計書から外れ、AsVector キャストとの相性が未確認）。
+- 影響: .env / .env.example、config/ai.php、config/ctg.php。Phase 5 の vector 列は vector(1536)。次元を変えるときは `ctg:reembed` で全件を作り直す。
+
+### D-0015: ユーザー登録・ログインは Laravel Fortify（画面は自作の Blade）で実装する
+- 日付 / 判断者: 2026-12-19 / agent（人間の要望「/ で登録画面を表示し、ユーザー登録できるようにする」による）
+- 文脈: CLAUDE.md Phase 7 は「認証は当面なし。追加する場合は Breeze/Starter Kit の選定を記録する」としていた。人間から登録機能の追加を求められた（Phase 4 の Anthropic キー確認待ちの間に、Phase 順から外れて実施）。
+- 決定: laravel/fortify（v1.45 系、Laravel 13 対応）を導入した。有効な機能は registration / resetPasswords / updateProfileInformation / updatePasswords。画面は Tailwind 4 の Blade で自作した（`resources/views/auth/*`、レイアウトは Livewire 4 の `layouts::app` 名前空間と同じ `resources/views/layouts/app.blade.php`）。`/` は未ログインなら `/register` へリダイレクトし、ログイン後はホームを表示する（Phase 7 で URL 入力フォームに置き換える）。`fortify.home=/`。`APP_LOCALE=ja` にし、使っている検証ルールの日本語メッセージを `lang/ja/` に置いた。
+- 却下した案: Breeze（Livewire スタックは Livewire 3 + Volt が前提で、導入済みの Livewire 4 と衝突する。Blade スタックも Tailwind の構成を書き換える）。Laravel の Livewire Starter Kit（新規プロジェクト用のテンプレートで、既存プロジェクトには入れられない）。2 段階認証・パスキー（画面と JS が追加で必要。今は不要なので無効化。fortify:install が作ったカラムとテーブルのマイグレーションは実行済みで、後から有効にできる）。
+- 影響: composer.json、config/fortify.php、app/Providers/FortifyServiceProvider.php、app/Actions/Fortify/*、routes/web.php、resources/views/{layouts,auth,components}/、lang/ja/、users テーブル（two_factor_* カラム）、passkeys テーブル。sources.submitted_by は users.id を参照できる。
+
+### D-0016: アプリの文章生成 AI は Gemini にし、Claude は開発（Claude Code）専用にする
+- 日付 / 判断者: 2026-12-19 / human
+- 文脈: 設計時はアプリの要約・抽出・関係判定に Anthropic API（Claude）を使う想定だった。人間は Claude Pro の契約で Claude Code を使っているが、Pro には API キーが含まれず、アプリから Claude を呼べない。Gemini のキーはある。
+- 決定: アプリの AI（文章生成・構造化出力・埋め込み）はすべて Gemini にする。`AI_TEXT_PROVIDER=gemini`、`AI_SUMMARY_MODEL=gemini-4-hydrogen`（要約・関係判定）、`AI_FAST_MODEL=gemini-3.1-flash-lite`（概念の正規化などの軽い処理）。モデル名は推測せず、laravel/ai v1.6.0 の GeminiProvider の既定値（default / cheapest）をそのまま使った。Gemini ゲートウェイが構造化出力（responseSchema）に対応していることを vendor で確認した。Claude は Claude Code による設計・インフラ・コードの担当とする。
+- 却下した案: Anthropic API キーを別途契約して使う案（追加費用がかかり、人間の希望に合わない）。OpenAI を文章生成に使う案（埋め込みと同じ Gemini にそろえる方が、キーと課金の管理が 1 つで済む）。
+- 影響: config/ai.php（default=gemini、gemini.models.text を .env から）、config/ctg.php、.env / .env.example、§8 の記述、CLAUDE.md Phase 4。エージェントのクラス（VideoSummarizer 等）は特定のプロバイダに依存させず、config('ai.default') に従う。P-006（出力は日本語）は Gemini でも適用する。
+- 前例参照: D-0014（埋め込みも Gemini）

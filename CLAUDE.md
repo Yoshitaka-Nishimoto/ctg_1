@@ -1,14 +1,14 @@
 # CLAUDE.md — ctg_1（YouTube ノウハウ × コンテキストグラフ）
 
 ## このプロジェクトについて
-YouTube の URL から字幕を取得し、Claude で日本語の要約とノウハウを抽出し、PostgreSQL（pgvector）上の **コンテキストグラフ**（事実 + 関係 + 判断の痕跡 + 人間の前例）として保存する Laravel 13 + Livewire アプリです。
+YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で日本語の要約とノウハウを抽出し、PostgreSQL（pgvector）上の **コンテキストグラフ**（事実 + 関係 + 判断の痕跡 + 人間の前例）として保存する Laravel 13 + Livewire アプリです。
 **設計の正本は `contextGraph.md`** です。作業開始時と、スキーマ・ジョブ・プロンプトに触れる前に必ず読んでください。人間向けの全体手順は `docs/SETUP_手順書.md` にあります。
 
 ## 環境（事実）
 - Windows 11 → WSL2 Ubuntu 26.04。プロジェクトパス: `/home/user/ctg_1`
 - ホストにある: git, php-cli, composer, node/npm（nvm）, pipx, graphify, docker, apache2
 - アプリの実行環境: **Laravel Sail（Docker）**。compose プロジェクト名は `ctg_1`
-- ポート: アプリ `APP_PORT=8081` / DB `FORWARD_DB_PORT=5433` / Vite `5173` / Apache2 は WSL の `:80` → `127.0.0.1:8081` へのリバースプロキシ。URL は `http://ctg1.localhost`
+- ポート: アプリ `APP_PORT=8081` / DB `FORWARD_DB_PORT=5433` / Vite `5174`（5173 は既存 Sail が使用） / Apache2 は WSL の `:8080` → `127.0.0.1:8081` へのリバースプロキシ（:80 は既存 Sail が使用。D-0011）。URL は `http://ctg1.localhost:8080`
 - 同じマシンに **既存の Sail プロジェクト** がある。そのコンテナ・ボリューム・ネットワークには触れないこと
 
 ## 作業ルール
@@ -52,7 +52,7 @@ php artisan sail:publish          # docker/<php版>/Dockerfile を編集可能�
 1. `.env` を設定する:
    ```ini
    APP_NAME=ctg_1
-   APP_URL=http://ctg1.localhost
+   APP_URL=http://ctg1.localhost:8080
    APP_PORT=8081
    FORWARD_DB_PORT=5433
    DB_CONNECTION=pgsql
@@ -89,7 +89,7 @@ php artisan sail:publish          # docker/<php版>/Dockerfile を編集可能�
 ## Phase 3: Apache2 リバースプロキシ（【人間】の sudo が必要）
 1. `docker/apache/ctg1.conf` を作成する:
    ```apache
-   <VirtualHost *:80>
+   <VirtualHost *:8080>
        ServerName ctg1.localhost
        ProxyPreserveHost On
        ProxyPass        / http://127.0.0.1:8081/
@@ -108,7 +108,7 @@ php artisan sail:publish          # docker/<php版>/Dockerfile を編集可能�
    sudo apache2ctl configtest && (sudo systemctl reload apache2 || sudo service apache2 reload)
    ```
 
-**完了条件**: `curl -I -H "Host: ctg1.localhost" http://127.0.0.1/` が 200 を返すこと（人間の実行後に確認する）。
+**完了条件**: `curl -I -H "Host: ctg1.localhost" http://127.0.0.1:8080/` が Laravel から 200 を返すこと（人間の実行後に確認する）。
 
 ## Phase 4: Laravel AI SDK と Livewire
 ```bash
@@ -119,24 +119,23 @@ php artisan sail:publish          # docker/<php版>/Dockerfile を編集可能�
 ./vendor/bin/sail npm run build
 ```
 
-1. `config/ai.php` を読み、既定のテキストプロバイダを Anthropic、埋め込みを `.env` の `EMBEDDING_PROVIDER` にする方法を確認して設定する。キャッシュ（`ai.caching.embeddings.cache`）を有効にする。
+1. `config/ai.php` を読み、既定のテキストプロバイダを `.env` の `AI_TEXT_PROVIDER`（gemini。D-0016）、埋め込みを `.env` の `EMBEDDING_PROVIDER` にする方法を確認して設定する。キャッシュ（`ai.caching.embeddings.cache`）を有効にする。
 2. `config/ctg.php` を作成する（`contextGraph.md` §5 と §8 の値。`embedding.provider/model/dimensions`、`summary_model`、`fast_model`、`dup_review_threshold`、`auto_link_confidence`、`candidate_min_similarity`、`asr_fallback_enabled`、`prompt_version`）。
 3. `.env.example` と `.env` に次のキー名を追加する（値は空のまま）:
    ```ini
-   ANTHROPIC_API_KEY=
-   VOYAGEAI_API_KEY=
-   OPENAI_API_KEY=
-   AI_SUMMARY_MODEL=claude-sonnet-5-5
-   AI_FAST_MODEL=claude-haiku-5-5
-   EMBEDDING_PROVIDER=voyageai
-   EMBEDDING_MODEL=
-   EMBEDDING_DIMENSIONS=1024
+   GEMINI_API_KEY=
+   AI_TEXT_PROVIDER=gemini
+   AI_SUMMARY_MODEL=gemini-4-hydrogen
+   AI_FAST_MODEL=gemini-3.1-flash-lite
+   EMBEDDING_PROVIDER=gemini
+   EMBEDDING_MODEL=gemini-embedding-2
+   EMBEDDING_DIMENSIONS=1536
    CTG_ASR_FALLBACK=false
    ```
 4. Livewire のバージョンを `composer show livewire/livewire` で確認し、そのバージョンのコンポーネント規約（ファイル配置・`make:livewire` の出力形式）に従う。レイアウトは Tailwind（Laravel 既定の Vite 設定）を使う。
-5. **ここで止まり**、人間に「`.env` に `ANTHROPIC_API_KEY` と埋め込みプロバイダのキーを記入し、`EMBEDDING_MODEL` と `EMBEDDING_DIMENSIONS` を決めてください（`contextGraph.md` §8）」と依頼する。
+5. **ここで止まり**、人間に「`.env` に `GEMINI_API_KEY` を記入し、`EMBEDDING_MODEL` と `EMBEDDING_DIMENSIONS` を決めてください（`contextGraph.md` §8）」と依頼する。Claude は Claude Code（開発）専用で、アプリからは呼ばない（D-0016）。
 
-**完了条件**: `./vendor/bin/sail artisan tinker --execute="echo count(Str::of('テスト')->toEmbeddings());"` の結果が `EMBEDDING_DIMENSIONS` と一致すること（戻り値の型が配列でなければ、SDK の実装に合わせて確認方法を調整する）。Anthropic への短いプロンプトが応答を返すこと。
+**完了条件**: `./vendor/bin/sail artisan tinker --execute="echo count(Str::of('テスト')->toEmbeddings());"` の結果が `EMBEDDING_DIMENSIONS` と一致すること（戻り値の型が配列でなければ、SDK の実装に合わせて確認方法を調整する）。既定のテキストプロバイダ（Gemini）への短いプロンプトが応答を返すこと。
 
 ## Phase 5: スキーマ（コンテキストグラフ）
 `contextGraph.md` §3 のとおりに作成する。
@@ -193,7 +192,7 @@ app/
 - 動画リンクは `https://www.youtube.com/watch?v={video_id}&t={秒}s`。
 - 認証は当面なし（ローカル開発用）。追加する場合は Breeze/Starter Kit の選定を D-XXXX に記録する。
 
-**完了条件**: `http://ctg1.localhost` から URL を投入し、詳細ページ、レビューでの裁定（理由付き）、質問応答までをブラウザで一通り操作できること。裁定後、`decision_traces` に `actor_type=human, is_precedent=true` の行が増えること。
+**完了条件**: `http://ctg1.localhost:8080` から URL を投入し、詳細ページ、レビューでの裁定（理由付き）、質問応答までをブラウザで一通り操作できること。裁定後、`decision_traces` に `actor_type=human, is_precedent=true` の行が増えること。
 
 ## Phase 8: テスト
 - Pest（または PHPUnit）で、AI 呼び出しは SDK のフェイク（`Agent::fake()`、埋め込みのフェイクなど。名前は vendor で確認）を使い、外部通信をしない。
@@ -222,10 +221,10 @@ app/
 ```
 
 ## 進捗
-- [ ] Phase 1 Laravel 13 作成
-- [ ] Phase 2 Sail + pgvector + yt-dlp/deno
-- [ ] Phase 3 Apache2 リバースプロキシ（人間の sudo 待ち）
-- [ ] Phase 4 AI SDK + Livewire（人間のキー記入待ち）
+- [x] Phase 1 Laravel 13 作成
+- [x] Phase 2 Sail + pgvector + yt-dlp/deno
+- [x] Phase 3 Apache2 リバースプロキシ（人間の sudo 待ち）
+- [x] Phase 4 AI SDK + Livewire（人間のキー記入待ち）
 - [ ] Phase 5 スキーマ
 - [ ] Phase 6 取り込みパイプライン
 - [ ] Phase 7 Livewire 画面
@@ -234,3 +233,6 @@ app/
 
 ## 付録
 <!-- Laravel Boost や graphify が追記するルールはこの下に置く -->
+- Laravel 13 のスケルトンが生成した `CLAUDE.md` / `AGENTS.md` は、Laravel Boost の導入を促すブートストラップ文だけだったため取り込んでいない。Boost は導入していない（D-0008）。
+- ホストの php には xml/dom 拡張が無く、`php artisan` が動かない。Sail が起動していないときに artisan / composer が必要な場合は、`laravelsail/php84-composer` コンテナで実行する（D-0005）。
+- `./vendor/bin/sail psql` は追加の引数（`-c` など）を無視する。SQL を 1 行で実行するときは `docker compose exec -T pgsql psql -U sail -d ctg_1 -c "..."` を使う。
