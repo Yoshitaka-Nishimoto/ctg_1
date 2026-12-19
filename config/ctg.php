@@ -1,0 +1,45 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| ctg_1 context graph settings
+|--------------------------------------------------------------------------
+|
+| Policy values and model settings. See contextGraph.md §5 (policies) and
+| §8 (embeddings). When a policy value changes, record it in §9 and bump
+| prompt_version.
+|
+*/
+
+return [
+
+    'embedding' => [
+        'provider' => env('EMBEDDING_PROVIDER', 'gemini'),
+        'model' => env('EMBEDDING_MODEL') ?: null, // null = provider default (laravel/ai)
+        'dimensions' => (int) env('EMBEDDING_DIMENSIONS', 1536),
+    ],
+
+    // D-0016: the app's text AI is Gemini (Claude is used only for development via Claude Code)
+    'text_provider' => env('AI_TEXT_PROVIDER', 'gemini'),
+    'summary_model' => env('AI_SUMMARY_MODEL', 'gemini-4-hydrogen'),
+    'fast_model' => env('AI_FAST_MODEL', 'gemini-3.1-flash-lite'),
+
+    // P-002: similarity at or above this + "duplicate" verdict goes to review
+    'dup_review_threshold' => 0.88,
+
+    // P-004: supports / extends / prerequisite_of / example_of auto-apply threshold
+    'auto_link_confidence' => 0.80,
+
+    // §4.5 step 1: minimum cosine similarity for link candidates
+    'candidate_min_similarity' => 0.75,
+
+    // P-001: ASR fallback when no subtitle track exists
+    'asr_fallback_enabled' => (bool) env('CTG_ASR_FALLBACK', false),
+
+    // P-007: max length of evidence quotes
+    'quote_max_chars' => 100,
+
+    // Bump whenever prompts or policies change (contextGraph.md §5)
+    'prompt_version' => 'v1',
+
+];
