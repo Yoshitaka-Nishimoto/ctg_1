@@ -585,3 +585,10 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: `related_to` をノウハウ間でも使える語彙にする案（「関連」はエッジとして情報が少なく、探索と質問応答のノイズになる。必要なら具体的な関係を `other:` で提案させて人間が採用する）。`related_to` を自動適用する案（同上）。
 - 影響: app/Services/ContextGraph/PolicyGate.php、app/Jobs/Ingest/LinkKnowhowsJob.php、resources/prompts/knowhow_linker.md、resources/views/pages/⚡review.blade.php、config/ctg.php（prompt_version=v2）。既存のレビュー待ちの `related_to`（#39, #43）は人間が `/review` で裁定する。
 - 前例参照: 前例 #47, #48（人間の裁定）、D-0018 の 8
+
+### D-0021: 日時は UTC で保存し、画面では日本時間で表示する
+- 日付 / 判断者: 2026-12-20 / agent（人間の要望「取り込み一覧に取り込み日時を出す」による）
+- 文脈: `config/app.php` の timezone は UTC で、既存の行はすべて UTC で保存されている。取り込み日時を画面に出すと 9 時間ずれて見える。
+- 決定: 保存は UTC のまま、表示だけ `config('ctg.display_timezone')`（既定 `Asia/Tokyo`、`.env` の `CTG_DISPLAY_TIMEZONE` で変更可）に変換する（`App\Support\Display::datetime()`）。取り込み一覧の取り込み日時と、判断の記録の日時に使う。
+- 却下した案: `app.timezone` を `Asia/Tokyo` にする案（既存の UTC の行と新しい JST の行が混ざり、判断の記録の時系列が狂う）。
+- 影響: config/ctg.php、app/Support/Display.php、resources/views/pages/⚡home.blade.php、resources/views/components/trace-detail.blade.php。

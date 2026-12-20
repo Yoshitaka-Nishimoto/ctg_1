@@ -53,7 +53,12 @@ new #[Title('レビュー')] class extends Component
         $precedentIds = $traces->flatMap(fn ($t) => $t->inputs['used_precedent_ids'] ?? [])->unique();
         $precedents = DecisionTrace::with('parent')->whereKey($precedentIds)->get()->keyBy('id');
 
+        // Know-hows the AI mentions by id in its rationale ("ID 8"), for hover cards.
+        $mentionedIds = $traces->flatMap(fn ($t) => Display::knowhowIdsIn($t->rationale))->unique();
+        $mentioned = Knowhow::with('source:id,title')->whereKey($mentionedIds)->get()->keyBy('id');
+
         return $traces->map(fn ($t) => [
+            'mentioned' => $mentioned,
             'trace' => $t,
             'subject' => $t->subject?->loadMissing('source:id,title'),
             'candidate' => $candidates->get($t->inputs['candidate_id'] ?? 0),
@@ -132,7 +137,7 @@ new #[Title('レビュー')] class extends Component
 
             <div class="mt-3 text-sm">
                 <p class="mb-1 font-medium">AI の理由</p>
-                <p class="whitespace-pre-line text-zinc-700 dark:text-zinc-300">{{ $t->rationale }}</p>
+                <p class="whitespace-pre-line text-zinc-700 dark:text-zinc-300">{!! Display::withKnowhowTooltips($t->rationale, $item['mentioned']) !!}</p>
             </div>
 
             @if ($item['precedents']->isNotEmpty())

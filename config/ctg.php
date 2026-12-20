@@ -40,6 +40,9 @@ return [
     // Gemini models accept far more than the 120k assumed for Claude at design time.
     'max_transcript_tokens' => (int) env('CTG_MAX_TRANSCRIPT_TOKENS', 600000),
 
+    // Timestamps are stored in UTC (config/app.php); screens show them in this zone.
+    'display_timezone' => env('CTG_DISPLAY_TIMEZONE', 'Asia/Tokyo'),
+
     // P-007: max length of evidence quotes
     'quote_max_chars' => 100,
 

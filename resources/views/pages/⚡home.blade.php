@@ -99,7 +99,8 @@ new #[Title('取り込み')] class extends Component
                             <span class="font-medium">{{ $source->title ?? $source->video_id }}</span>
                         @endif
                         <div class="mt-0.5 text-xs text-zinc-500">
-                            {{ $source->channel }}
+                            <span title="取り込み日時">取り込み {{ Display::datetime($source->created_at) }}</span>
+                            · {{ $source->channel }}
                             @if ($source->duration_sec) · {{ Display::mmss($source->duration_sec) }} @endif
                             · ノウハウ {{ $source->knowhows_count }} 件
                             · <a href="{{ $source->url }}" target="_blank" rel="noopener" class="hover:underline">YouTube</a>

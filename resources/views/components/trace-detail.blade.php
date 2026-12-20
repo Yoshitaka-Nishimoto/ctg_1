@@ -11,7 +11,7 @@
             @if ($trace->confidence !== null) <span>確信度 {{ number_format($trace->confidence, 2) }}</span> @endif
             @if (! empty($trace->policy_ids)) <span>ポリシー {{ implode(', ', $trace->policy_ids) }}</span> @endif
             @if ($trace->model) <span>{{ $trace->model }} / {{ $trace->prompt_version }}</span> @endif
-            <span>{{ $trace->created_at?->format('Y-m-d H:i') }}</span>
+            <span>{{ Display::datetime($trace->created_at) }}</span>
             @if ($trace->is_precedent) <span class="rounded bg-violet-100 px-1.5 text-violet-800 dark:bg-violet-950 dark:text-violet-300">前例</span> @endif
         </div>
         <p class="whitespace-pre-line text-zinc-700 dark:text-zinc-300">{{ $trace->rationale }}</p>
