@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\Assessment;
 use App\Models\DecisionTrace;
 use App\Models\Knowhow;
 use App\Models\RelationType;
+use App\Models\TranscriptSegment;
+use App\Services\ContextGraph\ImpactAssessmentService;
 use App\Services\ContextGraph\PrecedentFinder;
 use App\Services\ContextGraph\ReviewService;
 use App\Support\Display;
@@ -64,6 +67,35 @@ new #[Title('レビュー')] class extends Component
             'candidate' => $candidates->get($t->inputs['candidate_id'] ?? 0),
             'precedents' => collect($t->inputs['used_precedent_ids'] ?? [])->map(fn ($id) => $precedents->get($id))->filter(),
         ]);
+    }
+
+    /** Ask Gemini for a cost / risk / benefit estimate of a review item (D-0024). */
+    public function assess(int $traceId, string $aspect): void
+    {
+        try {
+            app(ImpactAssessmentService::class)->request(DecisionTrace::findOrFail($traceId), $aspect, auth()->user());
+        } catch (DomainException $e) {
+            $this->addError("reasons.{$traceId}", $e->getMessage());
+
+            return;
+        }
+
+        unset($this->assessments);
+    }
+
+    /** Latest estimate per pending trace and aspect, with the video segments they cite. */
+    #[Computed]
+    public function assessments()
+    {
+        $latest = app(ImpactAssessmentService::class)->latestFor($this->pending->pluck('trace.id'));
+
+        $segmentIds = $latest->flatten()->flatMap(fn (Assessment $a) => collect($a->items)->pluck('segment_id'))->filter()->unique();
+
+        return [
+            'latest' => $latest,
+            'segments' => TranscriptSegment::with('source:id,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
+            'running' => $latest->flatten()->contains(fn (Assessment $a) => $a->status === 'running'),
+        ];
     }
 
     #[Computed]
@@ -157,6 +189,9 @@ new #[Title('レビュー')] class extends Component
         <p class="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $notice }}</p>
     @endif
 
+    {{-- Poll only while an estimate is running (D-0024). --}}
+    <div @if ($this->assessments['running']) wire:poll.4s @endif></div>
+
     @forelse ($this->pending as $item)
         @php
             $t = $item['trace'];
@@ -207,6 +242,24 @@ new #[Title('レビュー')] class extends Component
             @endif
 
             <div class="mt-4 space-y-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                @php $estimates = $this->assessments['latest']->get($t->id, collect()); @endphp
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-medium">裁定の材料:</span>
+                    @foreach (Assessment::ASPECTS as $aspect => $aspectLabel)
+                        @php $current = $estimates->get($aspect); @endphp
+                        <button type="button" wire:click="assess({{ $t->id }}, '{{ $aspect }}')"
+                                @disabled($current?->status === 'running')
+                                class="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm text-sky-900 hover:bg-sky-100 disabled:cursor-wait disabled:opacity-60 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
+                            @if ($current?->status === 'running') {{ $aspectLabel }}を予想中… @elseif ($current) {{ $aspectLabel }}を再予想 @else {{ $aspectLabel }}予想 @endif
+                        </button>
+                    @endforeach
+                    <span class="text-xs text-zinc-500">動画の根拠を優先し、ない数値は{{ config('ctg.assessment.web_search') ? ' Web 検索の一般的な目安' : '推定' }}で補います（1 回 30 秒前後）</span>
+                </div>
+
+                @foreach ($estimates as $a)
+                    @include('partials.assessment', ['a' => $a, 'segments' => $this->assessments['segments']])
+                @endforeach
+
                 <textarea wire:model="reasons.{{ $t->id }}" rows="2" placeholder="裁定の理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上。次回の AI 判断に前例として使われます）"
                           class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
                 @error("reasons.{$t->id}") <p class="text-sm text-red-600">{{ $message }}</p> @enderror

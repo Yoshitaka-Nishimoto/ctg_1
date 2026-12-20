@@ -194,6 +194,7 @@
 | relation.propose | 未知の関係を提案時 | agent |
 | review.approve / review.reject / review.edit | 人間がレビュー画面で裁定時 | human |
 | answer.generate | 質問応答時（使った根拠 ID） | agent |
+| assessment.generate | レビュー画面で費用・リスク・利益を予想したとき（parent = レビュー対象の判断。D-0024） | agent |
 
 ### 3.4 ER 図
 
@@ -320,6 +321,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 | P-006 | 出力言語は日本語。固有名詞・コード・コマンドは原文のまま | — |
 | P-007 | 引用（quote_short）は 100 字以内。字幕全文を UI にそのまま表示しない（時刻リンクで元動画へ誘導） | 100 |
 | P-008 | 同一 video_id の再取り込みは明示指定時のみ。その場合は summaries の version を上げ、古いノウハウは再リンク対象にする | — |
+| P-009 | レビュー前の費用・リスク・利益の予想は、動画の根拠を優先し、ない数値だけ Web 検索の一般的な目安で補う。Web 由来は `basis=web` と出典 URL を付けて `assessments` に置き、ノウハウ・根拠・エッジには入れない（D-0024） | 検索 3 回 |
 
 ポリシーを変えたら §9 に記録し、`prompt_version` を上げる。
 
@@ -617,3 +619,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 確認: 同じ質問で `coverage=partial`、ノウハウ 8 件・字幕 4 件を引用した手順の回答になった。無関係な質問（カレーの作り方）は `none` で「答えられない」のまま。
 - 却下した案: 検索件数や類似度の下限（0.55）を変える案（検索は正しく動いており、原因ではない）。「根拠がなければ答えない」ルールを外す案（一般知識での回答はこのシステムの目的に反する）。
 - 影響: app/Ai/Agents/KnowledgeAnswerer.php、app/Services/ContextGraph/AskService.php、resources/prompts/knowledge_answerer.md、resources/views/pages/⚡ask.blade.php、config/ctg.php。
+
+### D-0024: レビュー画面に「費用・リスク・利益」の予想ボタンを付け、動画にない数値は Web 検索で補う（P-009、prompt_version v4）
+- 日付 / 判断者: 2026-12-20 / human（要望）+ agent（設計）
+- 文脈: 人間から「裁定の前に、取り込んだ内容の費用・リスク・利益などの数値が要る。動画にない場合は Gemini の Web 検索で標準的な費用や一般的なリスクを補えないか」と要望があった。§1 の原則は「ノウハウは動画を根拠とする」なので、Web の情報をノウハウに混ぜると根拠の追跡ができなくなる。laravel/ai の `Providers\Tools\WebSearch` は Gemini では `google_search`（検索グラウンディング）になり、`gemini-4-hydrogen` で構造化出力と同時に使えることを実際に呼び出して確認した（約 35 秒、出典は `url_citation`）。
+- 決定:
+  1. `/review` の裁定欄に「費用予想」「リスク予想」「利益予想」のボタンを 1 つずつ置く。押したときだけ `AssessImpactJob`（キュー、tries=1）が `ImpactAssessor` を 1 観点ずつ呼ぶ。自動では走らせない（1 回ごとに Gemini と検索の料金がかかるため）。
+  2. 入力は、レビュー対象の 2 つのノウハウ、その根拠セグメント、動画の要約、AI の判定理由。各項目に `basis`（video / web / inference）を付けさせる。`video` は渡したセグメント ID を指していなければ `inference` に落とす。
+  3. 結果は新しいテーブル `assessments` に置く（観点ごとに最新を表示し、再予想は新しい行）。ノウハウ・evidence・graph_edges には書かない。完了時に `assessment.generate` の trace（parent = レビュー対象の判断、`is_precedent=false`）を記録する。
+  4. Gemini の出典は一時的なリダイレクト URL（vertexaisearch.cloud.google.com）なので、保存時に Location を 1 回たどって実際のページの URL を保存する。表示する URL は http(s) のみ。
+  5. `.env` の `CTG_WEB_ASSESSMENT=false` で Web 検索を止められる（そのときは推定として表示）。検索回数の上限は `CTG_WEB_ASSESSMENT_MAX_SEARCHES`（既定 3）。
+- 却下した案: 取り込みのたびに全ノウハウを自動評価する案（費用がかさみ、レビューしない項目にも料金がかかる）。Web の数値をノウハウ本体や evidence に追記する案（動画の根拠と区別できなくなる、P-007 と §1 に反する）。Livewire のリクエスト内で同期的に呼ぶ案（30 秒以上かかり、Apache / PHP のタイムアウトにかかる）。3 観点を 1 回でまとめて出す案（人間の要望が観点ごとのボタンであり、必要な観点だけ費用をかけられる）。
+- 影響: database/migrations/2026_12_20_000009_create_assessments_table.php、app/Models/Assessment.php、app/Ai/Agents/ImpactAssessor.php、resources/prompts/impact_assessor.md、app/Services/ContextGraph/ImpactAssessmentService.php、app/Jobs/Review/AssessImpactJob.php、resources/views/pages/⚡review.blade.php、resources/views/partials/assessment.blade.php、config/ctg.php。

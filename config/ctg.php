@@ -46,9 +46,17 @@ return [
     // P-007: max length of evidence quotes
     'quote_max_chars' => 100,
 
+    // P-009 (D-0024): cost / risk / benefit estimates on the review screen.
+    // Video evidence first; Gemini Google Search grounding fills gaps (labelled "web").
+    'assessment' => [
+        'web_search' => (bool) env('CTG_WEB_ASSESSMENT', true),
+        'max_searches' => (int) env('CTG_WEB_ASSESSMENT_MAX_SEARCHES', 3),
+    ],
+
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none
-    'prompt_version' => 'v3',
+    // v4 (D-0024): impact_assessor prompt (cost / risk / benefit with web search)
+    'prompt_version' => 'v4',
 
 ];
