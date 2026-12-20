@@ -3,7 +3,7 @@
 use Illuminate\Support\Facades\Route;
 
 // Fortify registers /register, /login, /logout, etc. (D-0015).
-// Guests hitting "/" are sent to the registration page (bootstrap/app.php redirectGuestsTo).
+// Guests are sent to the login page (bootstrap/app.php redirectGuestsTo, D-0025).
 
 Route::middleware('auth')->group(function () {
     Route::livewire('/', 'pages::home')->name('home');
