@@ -58,6 +58,7 @@ return [
     // v3 (D-0023): the answerer reports coverage full / partial / none
     // v4 (D-0024): impact_assessor prompt (cost / risk / benefit with web search)
     // v5 (D-0024): the reviewer can add an instruction to an estimate
-    'prompt_version' => 'v5',
+    // v6 (D-0027): the linker also judges know-how of the same video
+    'prompt_version' => 'v6',
 
 ];

@@ -25,9 +25,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Step 4: relate each new know-how to know-how from other videos (contextGraph.md §4.5).
+ * Step 4: relate each know-how of the source to other know-how (contextGraph.md §4.5, D-0027).
  *
- *  1. candidates by vector similarity (other sources, active only)
+ *  1. candidates: similar know-how from other videos, plus every know-how of the
+ *     same video (active only); pairs judged before, in either direction, are left out
  *  2. similar human precedents
  *  3. KnowhowLinker judges every candidate
  *  4. PolicyGate decides applied / needs_review / skipped (P-002 – P-005)
@@ -38,6 +39,11 @@ class LinkKnowhowsJob implements ShouldQueue
     use Dispatchable, IngestStep, InteractsWithQueue, Queueable, SerializesModels;
 
     private const CANDIDATES = 8;
+
+    // A video yields at most 15 know-hows (§4.4), so 14 covers every sibling.
+    private const SAME_SOURCE_CANDIDATES = 14;
+
+    public const LINK_ACTIONS = ['knowhow.link', 'knowhow.merge_proposal', 'relation.propose'];
 
     private const PRECEDENTS = 5;
 
@@ -59,25 +65,19 @@ class LinkKnowhowsJob implements ShouldQueue
             ->where(fn ($q) => $q->whereIn('key', PolicyGate::KNOWHOW_PAIR_RELATIONS)->orWhere('status', 'accepted'))
             ->whereIn('status', ['core', 'accepted'])
             ->pluck('key')->all();
-        $linkActions = ['knowhow.link', 'knowhow.merge_proposal', 'relation.propose'];
 
         $knowhows = Knowhow::query()
             ->where('source_id', $source->id)
             ->where('status', 'active')
             ->whereNotNull('embedding')
+            ->orderBy('id')
             ->get();
 
         foreach ($knowhows as $knowhow) {
-            // Idempotent on retry: a know-how that already has link decisions is done.
-            $alreadyLinked = DecisionTrace::query()
-                ->where('subject_type', 'knowhow')->where('subject_id', $knowhow->id)
-                ->whereIn('action', $linkActions)->exists();
-
-            if ($alreadyLinked) {
-                continue;
-            }
-
-            $candidates = $this->candidates($knowhow);
+            // Idempotent on retry and on re-runs (ctg:link): each pair is judged once,
+            // whichever side was the subject. Same-video pairs are thus judged only once too.
+            $judged = self::judgedPartnerIds($knowhow->id);
+            $candidates = $this->candidates($knowhow)->reject(fn (Knowhow $c) => in_array($c->id, $judged, true))->values();
 
             if ($candidates->isEmpty()) {
                 continue; // nothing to judge, no AI call, no decision
@@ -107,6 +107,12 @@ class LinkKnowhowsJob implements ShouldQueue
         $source->update(['status' => 'done', 'error' => null]);
     }
 
+    /** Also covers runs outside the ingest chain (ctg:link), which have no chain catch. */
+    public function failed(?\Throwable $e): void
+    {
+        $this->source->update(['status' => 'failed', 'error' => mb_substr((string) $e?->getMessage(), 0, 2000)]);
+    }
+
     /** Fill embeddings for this source's know-how and concepts (moved here from SummarizeJob, see D-0018). */
     private function embedMissing(Source $source, Embedder $embedder): void
     {
@@ -125,20 +131,55 @@ class LinkKnowhowsJob implements ShouldQueue
         }
     }
 
-    /** @return Collection<int, Knowhow> with ->similarity */
+    /**
+     * IDs of know-how already judged against $knowhowId by the linker, in either direction.
+     *
+     * @return list<int>
+     */
+    public static function judgedPartnerIds(int $knowhowId): array
+    {
+        return DecisionTrace::query()
+            ->where('subject_type', 'knowhow')
+            ->whereIn('action', self::LINK_ACTIONS)
+            ->where(fn ($q) => $q->where('subject_id', $knowhowId)->orWhere('inputs->candidate_id', (string) $knowhowId))
+            ->get(['subject_id', 'inputs'])
+            ->map(fn (DecisionTrace $t) => (int) $t->subject_id === $knowhowId ? (int) ($t->inputs['candidate_id'] ?? 0) : (int) $t->subject_id)
+            ->unique()->values()->all();
+    }
+
+    /**
+     * Similar know-how from other videos (above the similarity floor), then every
+     * know-how of the same video regardless of similarity: within one video, ideas
+     * that build on each other often read differently (D-0027).
+     *
+     * @return Collection<int, Knowhow> with ->similarity and ->same_source
+     */
     private function candidates(Knowhow $knowhow): Collection
     {
-        return Knowhow::query()
+        $base = fn () => Knowhow::query()
             ->with('source:id,title,video_id')
-            ->where('source_id', '!=', $knowhow->source_id)
+            ->whereKeyNot($knowhow->id)
             ->where('status', 'active')
             ->whereNotNull('embedding')
             ->select('*')
-            ->selectVectorDistance('embedding', $knowhow->embedding, 'distance')
+            ->selectVectorDistance('embedding', $knowhow->embedding, 'distance');
+
+        $others = $base()
+            ->where('source_id', '!=', $knowhow->source_id)
             ->whereVectorSimilarTo('embedding', $knowhow->embedding, (float) config('ctg.candidate_min_similarity'))
             ->limit(self::CANDIDATES)
-            ->get()
-            ->each(fn (Knowhow $c) => $c->similarity = round(1 - (float) $c->distance, 3));
+            ->get();
+
+        $siblings = $base()
+            ->where('source_id', $knowhow->source_id)
+            ->orderBy('distance')
+            ->limit(self::SAME_SOURCE_CANDIDATES)
+            ->get();
+
+        return $others->concat($siblings)->each(function (Knowhow $c) use ($knowhow) {
+            $c->similarity = round(1 - (float) $c->distance, 3);
+            $c->same_source = $c->source_id === $knowhow->source_id;
+        });
     }
 
     private function buildPrompt(Knowhow $knowhow, Collection $candidates, Collection $found, PrecedentFinder $precedents): string
@@ -153,7 +194,8 @@ class LinkKnowhowsJob implements ShouldQueue
         ];
 
         foreach ($candidates as $c) {
-            $parts[] = sprintf("- ID %d（類似度 %.2f）出典: %s\n  タイトル: %s\n  本文: %s", $c->id, $c->similarity, $c->source?->title, $c->title, Str::limit($c->body, self::BODY_CHARS));
+            $origin = $c->same_source ? '同じ動画' : '別の動画';
+            $parts[] = sprintf("- ID %d（%s・類似度 %.2f）出典: %s\n  タイトル: %s\n  本文: %s", $c->id, $origin, $c->similarity, $c->source?->title, $c->title, Str::limit($c->body, self::BODY_CHARS));
         }
 
         $parts[] = '';
@@ -205,6 +247,7 @@ class LinkKnowhowsJob implements ShouldQueue
                 'relation' => $relation,
                 'direction' => $direction,
                 'similarity' => $candidate->similarity,
+                'same_source' => (bool) $candidate->same_source,
                 'used_precedent_ids' => $usedIds,
                 'offered_precedent_ids' => $found->pluck('id')->all(),
                 'conflicts_with_precedent' => $conflict,

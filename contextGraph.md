@@ -285,7 +285,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 
 新しいノウハウ `k` ごとに次を行う。
 
-1. **候補検索**: `knowhows` から `whereVectorSimilarTo('embedding', k.embedding, minSimilarity: 0.75)` で上位 8 件（同じ動画のものと `status != active` のものは除外）。
+1. **候補検索**（`status != active` は除外）: 別の動画のノウハウは `whereVectorSimilarTo('embedding', k.embedding, minSimilarity: 0.75)` で上位 8 件。同じ動画のノウハウは類似度にかかわらず全件（最大 14 件）。どちら向きでも判定済みの組は除外し、同じ組を二度判定しない（D-0027）。
 2. **前例検索**: `decision_traces` から `action in (knowhow.link, review.*)` かつ `is_precedent = true` のものを、`k` と候補の埋め込みで類似検索して上位 5 件。
 3. **プロンプトの組み立て**（§6 の予算内）: `k`、候補（タイトル・本文・出典・類似度）、前例（AI の判断 → 人間の裁定と理由）、適用ポリシー。
 4. **判定**（構造化出力）: 候補ごとに `relation`（語彙 + `none` + `other:<提案名>`）、`confidence`、`rationale`、`used_precedent_ids`。
@@ -333,7 +333,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 |---|---|
 | システム指示 + ポリシー | 1.5k トークン |
 | 対象ノウハウ | 0.5k |
-| 候補ノウハウ（8 件） | 4k |
+| 候補ノウハウ（別の動画 8 件 + 同じ動画 最大 14 件、D-0027） | 4k + 7k |
 | 前例（5 件、AI 判断 + 人間裁定 + 理由） | 3k |
 | 出力スキーマ | 0.5k |
 
@@ -646,3 +646,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 決定: `fruitcake/laravel-debugbar` ^4.4 を `require-dev` に入れた（旧 `barryvdh/laravel-debugbar` は fruitcake に移管された後継）。設定ファイルは公開せず既定値を使う。`DEBUGBAR_ENABLED` が空のときは `APP_DEBUG` に従うため、ローカル（APP_DEBUG=true）でだけ表示される。`.env.example` に空の `DEBUGBAR_ENABLED=` を追加した。
 - 却下した案: Laravel Telescope（DB にテーブルを追加し、取り込みジョブの量が多いと記録が膨らむ。必要になったら別途検討する）。`require`（本番依存）に入れる案（本番で露出させないため dev 専用にする）。
 - 影響: composer.json / composer.lock / .env.example。queue サービスのジョブはリクエストではないので Debugbar の対象外（`DEBUGBAR_COLLECT_JOBS` は既定の false のまま）。
+
+### D-0027: 同じ動画の中のノウハウどうしも関係付けの候補にする（prompt_version v6）
+- 日付 / 判断者: 2026-12-20 / human（方針）+ Claude（実装方式）
+- 文脈: §4.5 の候補検索は「同じ動画のものは除外」としていた（理由は記録されていない初期設計）。source #5 のように関連する動画がまだない動画では、候補が 0 件になり、関係付けの判断もレビューも生まれなかった。人間から「1 本の動画の中ほど強く関連する概念が多く、それがエッジで結ばれないと困る」と指摘があった。§1 の基本原則は関係付けを動画をまたぐものに限っておらず、語彙（prerequisite_of / extends / supports / contradicts）も動画の中で成り立つ。
+- 決定:
+  1. 同じ動画のノウハウを、類似度にかかわらず全件（最大 14 件 = 1 動画 15 件の上限 − 自分）候補に加える。動画の中では、前提や具体化の関係にあっても文面が似ているとは限らないため、類似度の下限（0.75）は別の動画の候補だけに使う。別の動画の候補（上位 8 件）は従来どおりで、同じ動画の候補に枠を奪われないよう別枠にした。
+  2. 適用は別の動画の場合と同じポリシー（P-002〜P-005）に従う。確信度が `auto_link_confidence` 以上の supports / extends / prerequisite_of は自動でエッジにし、それ以外はレビューに回す（人間の方針）。
+  3. 二重判定の防止: 判定済みかどうかをノウハウ単位ではなく「組」単位で見る。どちら向きでも `knowhow.link` / `knowhow.merge_proposal` / `relation.propose` の trace がある組は候補から外す。これで A→B と B→A を二度判定せず、ジョブの再実行も安全になる。
+  4. プロンプトで候補に「同じ動画 / 別の動画」を示し、「同じ動画で扱われていること自体は関係ではない」と明記した。trace の `inputs.same_source` にも記録する。
+  5. 要約をやり直さずに関係付けだけを再実行する `ctg:link {source?} {--all}` を追加した。既存の動画にこの変更を適用するときに使う（判定済みの組は飛ばすので、新しい組の分だけ AI を呼ぶ）。
+- 却下した案: 同じ動画の中の関係はすべてレビューに回す案（人間の方針で不採用。件数が多く、確信度の高いものまで裁定するのは負担）。同じ動画の中では `duplicate_of` を使わせない案（再取り込み P-008 では古い版のノウハウが同じ動画に残るため、重複の判定が必要。P-002 で自動適用はされない）。同じ動画の候補にも類似度 0.75 の下限を掛ける案（動画の中の前提・発展の関係を取りこぼす）。同じ動画の候補を別の動画の候補と同じ上位 8 件の枠で競わせる案（同じ動画のものが上位を占め、動画をまたぐ関係が見つからなくなる）。
+- 影響: §4.5 の手順 1、§6 の予算（候補が最大 22 件。Gemini の入力上限内）、`LinkKnowhowsJob`、`resources/prompts/knowhow_linker.md`、`config/ctg.php`（prompt_version v6）、`LinkCommand`。1 本の動画あたりの関係付けの AI 呼び出しは、件数は変わらず（ノウハウ 1 件につき 1 回）、プロンプトが長くなる。
