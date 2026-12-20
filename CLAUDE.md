@@ -230,7 +230,7 @@ app/
 - [x] Phase 5 スキーマ
 - [x] Phase 6 取り込みパイプライン
 - [ ] Phase 7 Livewire 画面（実装済み・人間のブラウザ確認待ち）
-- [ ] Phase 8 テスト
+- [x] Phase 8 テスト
 - [ ] Phase 9 graphify
 
 ## 付録
