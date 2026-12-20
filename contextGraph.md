@@ -519,3 +519,20 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: Anthropic API キーを別途契約して使う案（追加費用がかかり、人間の希望に合わない）。OpenAI を文章生成に使う案（埋め込みと同じ Gemini にそろえる方が、キーと課金の管理が 1 つで済む）。
 - 影響: config/ai.php（default=gemini、gemini.models.text を .env から）、config/ctg.php、.env / .env.example、§8 の記述、CLAUDE.md Phase 4。エージェントのクラス（VideoSummarizer 等）は特定のプロバイダに依存させず、config('ai.default') に従う。P-006（出力は日本語）は Gemini でも適用する。
 - 前例参照: D-0014（埋め込みも Gemini）
+
+### D-0017: Phase 5 のスキーマで §3 から補った点（埋め込み列の nullable 化など）
+- 日付 / 判断者: 2026-12-20 / agent
+- 文脈: Phase 5 で §3 のとおりにマイグレーションとモデルを作成した。§3 に明記がない点、§3 のままでは運用できない点を補う必要があった。
+- 決定:
+  1. **`embedding` 列は 4 テーブルとも nullable にした**（§3 で nullable と書かれているのは `decision_traces` だけ）。`ctg:reembed` で次元数を変えるときは、列を削除して `vector(D)` で作り直すしかない（1536 次元から別の次元へは型変換できない）。作り直した直後は全行が NULL になる。また、埋め込み API の一時的な失敗で事実（字幕・ノウハウ）の保存まで失敗させないため。未埋め込みの行は `ctg:reembed --missing` で補完する。
+  2. **`decision_traces.subject_type/subject_id` を nullable にした**。`answer.generate` には保存済みの対象モデルが無いため。
+  3. **`ctg:reembed` は `decision_traces.embedding` をクエリビルダで更新する**（Eloquent の updating イベントを通らない）。埋め込みは判断そのものではなく、rationale から計算した派生データなので、追記のみの原則（D-0002）の対象外とする。`DecisionRecorder` を含むアプリのコードからは、引き続き更新・削除をしない。
+  4. マイグレーションの順序は、`relation_types.proposed_by_trace_id` と `graph_edges.decision_trace_id` が参照するため、`decision_traces` を `relation_types` と `graph_edges` より先にした。
+  5. `real` 型の列（`confidence`, `weight`）は `$table->float(..., precision: 24)` で作った（Laravel 13 の Blueprint に `real()` が無く、PostgresGrammar では `float(24)` が `real` になる）。
+  6. `knowhows.source_id` は cascade にしなかった（§3 は「FK」のみ。ノウハウは統合先として他の動画から参照されるため、動画の削除で連鎖的に消さない）。`transcript_segments` と `summaries` は cascade。
+  7. `summaries` に「1 つの source につき `is_current=true` は 1 件まで」の部分ユニークインデックスを追加した。
+  8. 埋め込みの生成は `App\Services\ContextGraph\Embedder` に集約し、`config('ctg.embedding.*')` の provider / model / dimensions を必ず明示して `Embeddings::for()` を呼ぶ。各モデルの `embeddingText()` が埋め込み元のテキストを返す。
+  9. モデルは `#[Unguarded]` にした。書き込みは内部のサービス・ジョブだけが行い、リクエスト入力を直接渡さないため。
+- 却下した案: `embedding` を NOT NULL のままにし、`ctg:reembed` で別名の列を作ってから入れ替える案（入れ替えの間に二重の列とインデックスが必要になり、HNSW の再構築コストも倍になる）。DB トリガーで `decision_traces` の UPDATE/DELETE を禁止する案（CLAUDE.md の指定はモデルイベントで、トリガーにすると `ctg:reembed` の埋め込み更新も止まる。必要になったら embedding 列以外の UPDATE だけを禁止するトリガーとして再検討する）。
+- 影響: database/migrations/2026_12_20_00000{1..8}_*.php、app/Models/*、app/Services/ContextGraph/Embedder.php、app/Console/Commands/ReembedCommand.php、database/seeders/RelationTypeSeeder.php、AppServiceProvider（enforceMorphMap）。
+- 前例参照: D-0002（追記のみ）、D-0014（1536 次元）

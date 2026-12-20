@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+/**
+ * An ingested YouTube video (contextGraph.md §3.1).
+ */
+#[Unguarded]
+class Source extends Model
+{
+    public const STATUSES = ['queued', 'fetching', 'segmenting', 'summarizing', 'linking', 'done', 'failed', 'needs_review'];
+
+    protected function casts(): array
+    {
+        return [
+            'published_at' => 'datetime',
+            'duration_sec' => 'integer',
+            'metadata' => 'array',
+        ];
+    }
+
+    public function segments(): HasMany
+    {
+        return $this->hasMany(TranscriptSegment::class)->orderBy('seq');
+    }
+
+    public function summaries(): HasMany
+    {
+        return $this->hasMany(Summary::class);
+    }
+
+    public function currentSummary(): HasOne
+    {
+        return $this->hasOne(Summary::class)->where('is_current', true);
+    }
+
+    public function knowhows(): HasMany
+    {
+        return $this->hasMany(Knowhow::class);
+    }
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    /** YouTube link to a given second (P-007: send users to the original video). */
+    public function watchUrl(int|float|null $seconds = null): string
+    {
+        $url = "https://www.youtube.com/watch?v={$this->video_id}";
+
+        return $seconds === null ? $url : $url.'&t='.(int) floor($seconds).'s';
+    }
+}
