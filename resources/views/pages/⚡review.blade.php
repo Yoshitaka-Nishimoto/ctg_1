@@ -101,13 +101,44 @@ new #[Title('レビュー')] class extends Component
         $mentionedIds = $traces->flatMap(fn ($t) => Display::knowhowIdsIn($t->rationale))->unique();
         $mentioned = Knowhow::with('source:id,title')->whereKey($mentionedIds)->get()->keyBy('id');
 
-        return $traces->map(fn ($t) => [
+        $items = $traces->map(fn ($t) => [
             'mentioned' => $mentioned,
             'trace' => $t,
             'subject' => $t->subject?->loadMissing('source:id,title'),
             'candidate' => $candidates->get($t->inputs['candidate_id'] ?? 0),
             'precedents' => collect($t->inputs['used_precedent_ids'] ?? [])->map(fn ($id) => $precedents->get($id))->filter(),
-        ]);
+        ])->map(fn ($item) => $item + ['template' => self::reasonTemplate($item)]);
+
+        // Pre-fill the reason where it is all but certain (D-0030); the reviewer may still edit or clear it.
+        foreach ($items as $item) {
+            if ($item['template'] !== null) {
+                $this->reasons[$item['trace']->id] ??= $item['template'];
+            }
+        }
+
+        return $items;
+    }
+
+    /** Seconds between two know-hows' creation beyond which they came from different extractions. */
+    private const SEPARATE_EXTRACTION_SECONDS = 60;
+
+    /**
+     * A ready-made reason for a "duplicate" between the old and new version of the same
+     * video's know-how, i.e. after a re-ingest (P-008). Null for anything else (D-0030).
+     */
+    public static function reasonTemplate(array $item): ?string
+    {
+        [$t, $subject, $candidate] = [$item['trace'], $item['subject'], $item['candidate']];
+
+        if (($t->inputs['relation'] ?? null) !== 'duplicate_of' || ! $subject instanceof Knowhow || ! $candidate) {
+            return null;
+        }
+        if ($subject->source_id !== $candidate->source_id
+            || abs($subject->created_at->diffInSeconds($candidate->created_at)) < self::SEPARATE_EXTRACTION_SECONDS) {
+            return null; // other videos, or the same extraction (an extraction mistake): the reviewer writes the reason
+        }
+
+        return "再取り込み（P-008）で、同じ動画から同じ内容が再抽出されたため、「{$candidate->title}」に統合する。";
     }
 
     /** @var array<int, string> reviewer's instruction for estimates, per AI trace id */
@@ -323,6 +354,9 @@ new #[Title('レビュー')] class extends Component
 
                 <textarea wire:model="reasons.{{ $t->id }}" rows="2" placeholder="裁定の理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上。次回の AI 判断に前例として使われます）"
                           class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
+                @if ($item['template'] !== null && ($this->reasons[$t->id] ?? null) === $item['template'])
+                    <p class="text-xs text-zinc-500">再取り込み前後の同じ動画のノウハウなので、定型の理由を入れてあります。そのまま「承認」で統合できます。違う点があれば書き換えてください。</p>
+                @endif
                 @error("reasons.{$t->id}") <p class="text-sm text-red-600">{{ $message }}</p> @enderror
 
                 <div class="flex flex-wrap items-center gap-2">
