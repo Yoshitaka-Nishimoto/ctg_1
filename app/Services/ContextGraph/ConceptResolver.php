@@ -23,7 +23,9 @@ class ConceptResolver
         $name = mb_strtolower($name);
         $name = preg_replace('/[\s　]+/u', ' ', $name);
 
-        return trim($name, " \t\n\r\0\x0B・.、。");
+        // trim() strips bytes, not characters: a multibyte charlist would cut
+        // other Japanese characters in half (e.g. "サ" shares bytes with "。").
+        return preg_replace('/^[\s\x{0000}・.、。]+|[\s\x{0000}・.、。]+$/u', '', $name);
     }
 
     /**
