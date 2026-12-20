@@ -29,7 +29,7 @@ class KnowledgeAnswerer implements Agent, HasStructuredOutput
     public function schema(JsonSchema $schema): array
     {
         return [
-            'answerable' => $schema->boolean()->description('保存済みのノウハウ・字幕から答えられるなら true')->required(),
+            'coverage' => $schema->string()->enum(['full', 'partial', 'none'])->description('根拠のカバー範囲: full=直接答えている / partial=一部・関連する原則から答えられる / none=関係する根拠がない')->required(),
             'answer_md' => $schema->string()->description('日本語 Markdown の回答。根拠を [K12] [S34] の形で本文中に示す')->required(),
             'used_knowhow_ids' => $schema->array()->items($schema->integer())->required(),
             'used_segment_ids' => $schema->array()->items($schema->integer())->required(),

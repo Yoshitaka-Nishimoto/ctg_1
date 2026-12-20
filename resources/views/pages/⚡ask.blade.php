@@ -34,7 +34,7 @@ new #[Title('質問')] class extends Component
 
         $this->result = [
             'question' => $this->question,
-            'answerable' => (bool) ($answer['answerable'] ?? false),
+            'coverage' => $answer['coverage'],
             'html' => Display::citations(Display::markdown($answer['answer_md'] ?? ''), $segments),
             'cautions' => array_values($answer['cautions'] ?? []),
             'knowhows' => collect($answer['used_knowhow_ids'])
@@ -77,9 +77,11 @@ new #[Title('質問')] class extends Component
     @if ($result)
         <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
             <p class="mb-3 text-sm text-zinc-500">Q. {{ $result['question'] }}</p>
-            @unless ($result['answerable'])
-                <p class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">保存済みのノウハウからは十分に答えられませんでした。</p>
-            @endunless
+            @if ($result['coverage'] === 'partial')
+                <p class="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:bg-sky-950 dark:text-sky-300">動画で直接述べられていない部分があります。関連するノウハウから組み立てた回答です。</p>
+            @elseif ($result['coverage'] === 'none')
+                <p class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">保存済みのノウハウには、この質問に関係する根拠がありませんでした。</p>
+            @endif
             <div class="md-body text-sm">{!! $result['html'] !!}</div>
 
             @if ($result['cautions'])

@@ -48,6 +48,7 @@ return [
 
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
-    'prompt_version' => 'v2',
+    // v3 (D-0023): the answerer reports coverage full / partial / none
+    'prompt_version' => 'v3',
 
 ];

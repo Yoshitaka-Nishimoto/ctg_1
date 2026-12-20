@@ -66,6 +66,10 @@ class AskService
         );
         $answer = $response->toArray();
 
+        // D-0023: three-level coverage instead of a yes/no "answerable".
+        $answer['coverage'] = in_array($answer['coverage'] ?? null, ['full', 'partial', 'none'], true) ? $answer['coverage'] : 'partial';
+        $answer['answerable'] = $answer['coverage'] !== 'none';
+
         // Keep only evidence we actually offered.
         $answer['used_knowhow_ids'] = array_values(array_intersect(array_map('intval', $answer['used_knowhow_ids'] ?? []), $all->pluck('id')->all()));
         $answer['used_segment_ids'] = array_values(array_intersect(array_map('intval', $answer['used_segment_ids'] ?? []), $segments->pluck('id')->all()));
@@ -75,12 +79,15 @@ class AskService
             actorType: 'agent',
             actorId: KnowledgeAnswerer::class,
             subject: null,
-            rationale: ($answer['answerable'] ?? false)
-                ? sprintf('質問「%s」に、ノウハウ %d 件・字幕 %d 件を根拠に回答した。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids']))
-                : sprintf('質問「%s」は保存済みのノウハウからは答えられないと判断した。', Str::limit($question, 80)),
-            outcome: ($answer['answerable'] ?? false) ? 'applied' : 'skipped',
+            rationale: match ($answer['coverage']) {
+                'full' => sprintf('質問「%s」に、ノウハウ %d 件・字幕 %d 件を根拠に回答した（根拠が直接答えている）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
+                'partial' => sprintf('質問「%s」に、ノウハウ %d 件・字幕 %d 件を根拠に回答した（根拠は一部・関連する原則のみ）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
+                default => sprintf('質問「%s」に関係する根拠がなく、保存済みのノウハウからは答えられないと判断した。', Str::limit($question, 80)),
+            },
+            outcome: $answer['answerable'] ? 'applied' : 'skipped',
             inputs: [
                 'question' => $question,
+                'coverage' => $answer['coverage'],
                 'asked_by' => $user?->id,
                 'offered_knowhow_ids' => $all->pluck('id')->all(),
                 'offered_segment_ids' => $segments->pluck('id')->all(),

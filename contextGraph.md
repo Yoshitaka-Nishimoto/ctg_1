@@ -605,3 +605,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: `decision_traces` の行を更新する案（追記のみの原則に反し、「人間が最初にどう判断したか」が失われる）。修正前の裁定の `is_precedent` を false にする案（行の更新になる）。
 - 影響: app/Services/ContextGraph/{ReviewService,PrecedentFinder}.php、resources/views/pages/⚡review.blade.php、resources/views/pages/knowhows/⚡show.blade.php。
 - 前例参照: D-0002（追記のみ）、D-0019 の 5（二重裁定の防止）
+
+### D-0023: 質問応答の「答えられるか」を 2 択から 3 段階（full / partial / none）にする（prompt_version v3）
+- 日付 / 判断者: 2026-12-20 / agent（人間の報告「質問しても検索されない」による）
+- 文脈: 人間が `/ask` で「自分の組織でコンテキストグラフを小さく始めるなら、最初に何をすべきか」などを質問したところ、画面に「十分に答えられませんでした」と表示された。調べると、検索は正しく動いており（ノウハウ 10 件・字幕 6 件を渡し、AI は 7〜9 件を引用して中身のある回答を書いていた）、AI が `answerable=false` を選び「保存済みのノウハウからは答えられない」と書き出していた。動画が質問に「直接」答えていないと、2 択では慎重な側に倒れていた。§4.7 の「根拠がなければ答えられないと答える」を厳しく解釈しすぎていた。
+- 決定:
+  1. `KnowledgeAnswerer` の出力を `answerable`（bool）から `coverage`（`full / partial / none`）に変えた。`none` は「関係する根拠がまったくない」場合だけ。迷ったら `partial`。
+  2. プロンプトで、複数の根拠を組み合わせた推論を、推論とわかる書き方と根拠の明示を条件に許可した。一般知識での補完は引き続き禁止。`partial` では「答えられない」と書き出さず、最後に「動画で直接述べられていない点」を添える。
+  3. 画面は `partial` で「動画で直接述べられていない部分があります」（青）、`none` で「根拠がありませんでした」（黄）を表示する。`answer.generate` の trace に `coverage` を残し、outcome は `none` のときだけ skipped。
+  4. `prompt_version` を v3 に上げた。
+- 確認: 同じ質問で `coverage=partial`、ノウハウ 8 件・字幕 4 件を引用した手順の回答になった。無関係な質問（カレーの作り方）は `none` で「答えられない」のまま。
+- 却下した案: 検索件数や類似度の下限（0.55）を変える案（検索は正しく動いており、原因ではない）。「根拠がなければ答えない」ルールを外す案（一般知識での回答はこのシステムの目的に反する）。
+- 影響: app/Ai/Agents/KnowledgeAnswerer.php、app/Services/ContextGraph/AskService.php、resources/prompts/knowledge_answerer.md、resources/views/pages/⚡ask.blade.php、config/ctg.php。
