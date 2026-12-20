@@ -3,6 +3,23 @@
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 
+/* Alpine: hide x-cloak elements until Alpine starts */
+[x-cloak] { display: none !important; }
+
+/* AI-generated Markdown (summaries, answers). Small on purpose: no typography plugin. */
+@layer components {
+    .md-body { @apply leading-relaxed text-zinc-800 dark:text-zinc-200; }
+    .md-body > * + * { @apply mt-3; }
+    .md-body h1, .md-body h2 { @apply mt-6 text-base font-semibold; }
+    .md-body h3, .md-body h4 { @apply mt-4 font-semibold; }
+    .md-body ul { @apply list-disc space-y-1 pl-5; }
+    .md-body ol { @apply list-decimal space-y-1 pl-5; }
+    .md-body strong { @apply font-semibold; }
+    .md-body code { @apply rounded bg-zinc-100 px-1 font-mono text-[0.9em] dark:bg-zinc-800; }
+    .md-body blockquote { @apply border-l-2 border-zinc-300 pl-3 text-zinc-600 dark:border-zinc-600 dark:text-zinc-400; }
+    .md-body a { @apply text-sky-700 hover:underline dark:text-sky-400; }
+}
+
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';

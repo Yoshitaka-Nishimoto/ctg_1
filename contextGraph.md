@@ -555,3 +555,21 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 機械翻訳の自動字幕 `ja` を P-001 どおりに優先する案（品質が落ちる）。map-reduce を先に実装する案（Gemini では当面不要で、プロンプトが 2 種類必要になる）。`SummarizeJob` で埋め込みまで行う案（埋め込みの失敗でリトライすると要約が二重になる）。
 - 影響: §4.1〜§4.5 の実装、`app/Services/Youtube/*`、`app/Services/ContextGraph/*`、`app/Jobs/Ingest/*`、`app/Ai/*`、`resources/prompts/*`、`config/ctg.php`（max_transcript_tokens）、`.env` / `.env.example`。§5 の P-001 の記述は本エントリの解釈で読む。
 - 前例参照: D-0016（Gemini）、D-0017（埋め込み列の nullable）
+
+### D-0019: キューワーカーの常駐と Phase 7 の画面で決めたこと
+- 日付 / 判断者: 2026-12-20 / human（queue サービスの追加を承認）+ agent（画面の詳細）
+- 文脈: Phase 7 で画面から取り込みを始めるには、キューワーカーが常に動いている必要がある。また、レビュー・関係語彙・質問応答の画面を作るうえで、§4.6・§4.7 に書かれていない点を決める必要があった。
+- 決定:
+  1. **`compose.yaml` に `queue` サービスを追加した**（CLAUDE.md Phase 2 手順 5）。`laravel.test` と同じイメージ・ボリューム・ネットワークを使い、`php artisan queue:work --tries=3 --timeout=600 --sleep=3` を sail ユーザーで実行する（`start-container` が gosu で降格する）。`restart: unless-stopped`。**PHP のコードを変えたら `sail artisan queue:restart` を実行する**（ワーカーは起動時のコードを使い続けるため）。
+  2. **すべての画面をログイン必須にした**（D-0015 で Fortify を導入済み）。未ログインで `/` を開くと登録画面へ、他の画面はログイン画面へ送る（`bootstrap/app.php` の `redirectGuestsTo`）。裁定者は `decision_traces.actor_id` にユーザー ID として残る。
+  3. **画面のロジックはサービスに置いた**: `ReviewService`（裁定・エッジ作成・統合）、`RelationVocabulary`（語彙の採用・却下）、`AskService`（§4.7）。Livewire コンポーネント（Livewire 4 の単一ファイル、D-0013）は入力と表示だけを持つ。Phase 8 でサービスを直接テストできるようにするため。
+  4. **統合のエッジ付け替えを `knowhow.merge`（actor_type=system、parent=人間の裁定）として記録する。** §3.3 の action 一覧にはないが、§4.6 の「付け替え自体も trace に残す」のため追加した。付け替えた元のエッジは `retracted` にし、`decision_trace_id` をこの trace に向ける（行は削除しない）。
+  5. **裁定の二重実行を防ぐ**: AI の trace の行をロックし、人間の子 trace がすでにあれば拒否する。
+  6. **語彙の採用・却下も理由を必須（20 字以上）にし、`review.approve / review.reject` の trace として残す**（parent=`relation.propose` の trace、subject なし）。ただし `is_precedent=false` にする。関係付けの前例検索に語彙の判断が混ざらないようにするため。`other:<名前>` の関係を含む判断は、その語彙が採用されるまでレビューで承認できない（変更して承認か却下を選ぶ）。
+  7. **AI の Markdown は `Str::markdown`（`html_input=escape`、安全でないリンクを無効化）で描画し、`.md-body` の最小限の CSS で整形する。** @tailwindcss/typography は導入しない（npm の依存を増やさないため）。
+  8. 質問応答（§4.7）は、ノウハウ 6 件・字幕 6 件（類似度 0.55 以上）を起点に、ノウハウ間のエッジを 1 ホップ展開し（`contradicts` を含む）、前例 3 件を注意事項として渡す。回答が引用した ID は、渡した ID だけに絞ってから `answer.generate` に記録する。
+  9. ノウハウの意味検索は、入力のたびではなく送信時に 1 回だけ埋め込みを計算する（`Embedder` のキャッシュも有効）。
+  10. `/graph`（任意）は今回は作らない。npm の依存（cytoscape 等）が増えるため。近傍は `/knowhows/{id}` に一覧で表示する。
+- 却下した案: Livewire コンポーネントに裁定ロジックを直接書く案（テストしにくい）。語彙の判断も前例にする案（関係付けのプロンプトに無関係な前例が入る）。typography プラグインの導入。
+- 影響: compose.yaml、bootstrap/app.php、routes/web.php、resources/views/{layouts,components,pages}、resources/css/app.css、app/Services/ContextGraph/{ReviewService,RelationVocabulary,AskService}.php、app/Support/Display.php。resources/views/home.blade.php は削除（`pages::home` に置き換え）。
+- 前例参照: D-0013（Livewire 4）、D-0015（認証）、D-0018

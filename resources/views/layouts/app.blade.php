@@ -14,6 +14,27 @@
             <a href="{{ url('/') }}" class="font-semibold tracking-tight">{{ config('app.name') }}</a>
             <nav class="flex items-center gap-4 text-sm">
                 @auth
+                    @php
+                        $links = [
+                            'home' => '取り込み',
+                            'knowhows.index' => 'ノウハウ',
+                            'review' => 'レビュー',
+                            'relations' => '関係語彙',
+                            'ask' => '質問',
+                        ];
+                        $pendingReviews = app(\App\Services\ContextGraph\ReviewService::class)->pending()->count();
+                    @endphp
+                    @foreach ($links as $route => $label)
+                        <a href="{{ route($route) }}" wire:navigate
+                           @class([
+                               'hover:text-zinc-900 dark:hover:text-white',
+                               'font-semibold text-zinc-900 dark:text-white' => request()->routeIs($route),
+                               'text-zinc-600 dark:text-zinc-300' => ! request()->routeIs($route),
+                           ])>
+                            {{ $label }}@if ($route === 'review' && $pendingReviews > 0)<span class="ml-1 rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white">{{ $pendingReviews }}</span>@endif
+                        </a>
+                    @endforeach
+                    <span class="text-zinc-300 dark:text-zinc-700">|</span>
                     <span class="text-zinc-500">{{ auth()->user()->name }}</span>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf

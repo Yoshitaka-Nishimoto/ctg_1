@@ -213,7 +213,8 @@ app/
 ```bash
 ./vendor/bin/sail up -d / down
 ./vendor/bin/sail artisan migrate
-./vendor/bin/sail artisan queue:work --tries=3 --timeout=600
+./vendor/bin/sail artisan queue:work --tries=3 --timeout=600   # 通常は queue サービスが常駐（D-0019）
+./vendor/bin/sail artisan queue:restart                        # PHP を変更したらワーカーに再読み込みさせる
 ./vendor/bin/sail artisan ctg:ingest "<YouTube URL>"
 ./vendor/bin/sail npm run dev | build
 ./vendor/bin/sail test
@@ -227,7 +228,7 @@ app/
 - [x] Phase 4 AI SDK + Livewire（人間のキー記入待ち）
 - [x] Phase 5 スキーマ
 - [x] Phase 6 取り込みパイプライン
-- [ ] Phase 7 Livewire 画面
+- [ ] Phase 7 Livewire 画面（実装済み・人間のブラウザ確認待ち）
 - [ ] Phase 8 テスト
 - [ ] Phase 9 graphify
 
