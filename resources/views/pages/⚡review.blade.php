@@ -11,10 +11,47 @@ use App\Services\ContextGraph\ReviewService;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('レビュー')] class extends Component
 {
+    public const FILTERS = ['all' => '全部', 'pending' => '未レビュー', 'ruled' => '裁定済', 'rejected' => '却下'];
+
+    /** Which items to list: all, pending (not ruled yet), ruled (approved / edited), rejected. */
+    #[Url]
+    public string $filter = 'all';
+
+    public function mount(): void
+    {
+        $this->updatedFilter();
+    }
+
+    public function updatedFilter(): void
+    {
+        if (! array_key_exists($this->filter, self::FILTERS)) {
+            $this->filter = 'all';
+        }
+
+        $this->cancelEdit();
+    }
+
+    /** Item count per filter, shown next to each radio button. */
+    #[Computed]
+    public function counts(): array
+    {
+        $service = app(ReviewService::class);
+        $pending = $service->pending()->reorder()->count();
+        $rejected = $service->effectiveRulings()->where('outcome', 'rejected')->count();
+        $ruled = $service->effectiveRulings()->where('outcome', '!=', 'rejected')->count();
+
+        return ['all' => $pending + $ruled + $rejected, 'pending' => $pending, 'ruled' => $ruled, 'rejected' => $rejected];
+    }
+
+    private function shows(string $part): bool
+    {
+        return $this->filter === 'all' || $this->filter === $part;
+    }
     /** @var array<int, string> reason per AI trace id */
     public array $reasons = [];
 
@@ -41,13 +78,17 @@ new #[Title('レビュー')] class extends Component
             return;
         }
 
-        unset($this->reasons[$traceId], $this->relations[$traceId], $this->pending, $this->ruled);
+        unset($this->reasons[$traceId], $this->relations[$traceId], $this->pending, $this->ruled, $this->counts);
         $this->notice = "判断 #{$traceId} を「".Display::outcome($ruling->outcome)."」として記録しました（前例 #{$ruling->id}）。";
     }
 
     #[Computed]
     public function pending()
     {
+        if (! $this->shows('pending')) {
+            return collect();
+        }
+
         $traces = app(ReviewService::class)->pending()->with('subject')->limit(30)->get();
 
         $candidateIds = $traces->pluck('inputs.candidate_id')->filter()->unique();
@@ -163,7 +204,7 @@ new #[Title('レビュー')] class extends Component
         }
 
         $this->cancelEdit();
-        unset($this->ruled);
+        unset($this->ruled, $this->counts);
         $this->notice = "裁定 #{$ruling->id} を修正し、「".Display::outcome($correction->outcome)."」として記録しました（新しい前例 #{$correction->id}。#{$ruling->id} は前例として使われなくなります）。";
     }
 
@@ -171,7 +212,13 @@ new #[Title('レビュー')] class extends Component
     #[Computed]
     public function ruled()
     {
+        if (! $this->shows('ruled') && ! $this->shows('rejected')) {
+            return collect();
+        }
+
         $rulings = app(ReviewService::class)->effectiveRulings()
+            ->when($this->filter === 'ruled', fn ($q) => $q->where('outcome', '!=', 'rejected'))
+            ->when($this->filter === 'rejected', fn ($q) => $q->where('outcome', 'rejected'))
             ->with(['parent.subject', 'parent.children' => fn ($q) => $q->where('actor_type', 'human')->orderBy('id')])
             ->latest('id')->limit(30)->get();
 
@@ -200,6 +247,17 @@ new #[Title('レビュー')] class extends Component
         </p>
     </div>
 
+    <fieldset class="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <legend class="sr-only">表示する判断</legend>
+        @foreach ($this::FILTERS as $value => $filterLabel)
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+                <input type="radio" wire:model.live="filter" value="{{ $value }}" class="text-violet-600">
+                <span @class(['font-semibold' => $filter === $value])>{{ $filterLabel }}</span>
+                <span class="text-zinc-400">（{{ $this->counts[$value] }}）</span>
+            </label>
+        @endforeach
+    </fieldset>
+
     @if ($notice)
         <p class="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $notice }}</p>
     @endif
@@ -207,6 +265,10 @@ new #[Title('レビュー')] class extends Component
     {{-- Poll only while an estimate is running (D-0024). --}}
     <div @if ($this->assessments['running']) wire:poll.4s @endif></div>
 
+    @if (in_array($filter, ['all', 'pending'], true))
+    @if ($filter === 'all')
+        <h2 class="text-lg font-semibold">未レビュー</h2>
+    @endif
     @forelse ($this->pending as $item)
         @php
             $t = $item['trace'];
@@ -280,10 +342,19 @@ new #[Title('レビュー')] class extends Component
     @empty
         <p class="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">レビュー待ちの判断はありません。</p>
     @endforelse
+    @endif
+
+    @if (in_array($filter, ['ruled', 'rejected'], true) && $this->ruled->isEmpty())
+        <p class="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">
+            {{ $filter === 'rejected' ? '却下した判断はありません。' : '裁定済みの判断はありません。' }}
+        </p>
+    @endif
 
     @if ($this->ruled->isNotEmpty())
         <section>
-            <h2 class="mb-1 text-lg font-semibold">裁定済み（修正できます）</h2>
+            <h2 class="mb-1 text-lg font-semibold">
+                {{ ['ruled' => '裁定済み', 'rejected' => '却下'][$filter] ?? '裁定済み・却下' }}（修正できます）
+            </h2>
             <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
                 修正は新しい裁定として記録され、以後はその裁定が前例として使われます。元の裁定は履歴として残ります。
             </p>
