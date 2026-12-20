@@ -632,3 +632,10 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 取り込みのたびに全ノウハウを自動評価する案（費用がかさみ、レビューしない項目にも料金がかかる）。Web の数値をノウハウ本体や evidence に追記する案（動画の根拠と区別できなくなる、P-007 と §1 に反する）。Livewire のリクエスト内で同期的に呼ぶ案（30 秒以上かかり、Apache / PHP のタイムアウトにかかる）。3 観点を 1 回でまとめて出す案（人間の要望が観点ごとのボタンであり、必要な観点だけ費用をかけられる）。
 - 追記（同日、人間の要望）: 予想ボタンに入力枠を付けた（カードごとに 1 つ、3 ボタン共通、300 字以内、任意）。例「レシピの材料を中国地方の相場で出してください」。指示は `assessments.instruction` と trace の `inputs.instruction` に残し、結果にも「指示: …」と表示する。プロンプトでは、対象・地域・時期・単位・前提は指示に合わせるが、観点・basis の付け方・出典・日本語は指示でも変えない（従えない点は summary に書く）。`prompt_version` を v5 に上げた。却下した案: ボタンごとに別の入力枠を置く案（同じ前提で 3 観点をそろえて比べたいことが多く、入力の手間が増える）。
 - 影響: database/migrations/2026_12_20_000009_create_assessments_table.php、database/migrations/2026_12_20_000010_add_instruction_to_assessments_table.php、resources/views/partials/assessment-panel.blade.php、app/Models/Assessment.php、app/Ai/Agents/ImpactAssessor.php、resources/prompts/impact_assessor.md、app/Services/ContextGraph/ImpactAssessmentService.php、app/Jobs/Review/AssessImpactJob.php、resources/views/pages/⚡review.blade.php、resources/views/partials/assessment.blade.php、config/ctg.php。
+
+### D-0025: 未ログインで `/` を開いたときの行き先を、登録画面からログイン画面に変える
+- 日付 / 判断者: 2026-12-20 / human
+- 文脈: D-0015 では、未ログインで `/` を開くと `/register`、他の画面は `/login` に送っていた。ユーザー登録が済み、普段は既存のアカウントでログインするだけになったため、人間から「デフォルト画面をログイン画面にしてほしい」と要望があった。
+- 決定: `bootstrap/app.php` の `redirectGuestsTo` を、すべて `route('login')` に送るようにした。ログイン画面には「ユーザー登録」へのリンクがあるので、新しいユーザーも登録できる。
+- 却下した案: `/` そのものにログインフォームを表示する案（ログイン後のホームと URL が重なり、Fortify のリダイレクト先 `fortify.home=/` とも競合する）。
+- 影響: bootstrap/app.php。D-0015 と D-0019 の「`/` は登録画面へ」の記述はこの判断で置き換わる。
