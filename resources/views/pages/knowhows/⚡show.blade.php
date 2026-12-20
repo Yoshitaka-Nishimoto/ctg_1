@@ -153,7 +153,7 @@ new #[Title('ノウハウの詳細')] class extends Component
 
         $self = ['knowhow', $this->knowhow->id];
         $nodes = $rows->map(fn ($r) => [$r->node_type, $r->node_id])->push($self)->values()->all();
-        $edges = $graph->edgesAmong($nodes)->load('relationType', 'decisionTrace.parent');
+        $edges = $graph->edgesAmong($nodes)->load('relationType', 'decisionTrace.parent', 'from', 'to');
 
         $direct = $edges->filter(fn ($e) => ($e->from_type === 'knowhow' && $e->from_id === $this->knowhow->id) || ($e->to_type === 'knowhow' && $e->to_id === $this->knowhow->id));
 
@@ -250,7 +250,7 @@ new #[Title('ノウハウの詳細')] class extends Component
                             <a href="{{ route('review') }}" wire:navigate class="text-xs text-zinc-500 hover:underline">レビュー画面で修正</a>
                         @endif
                     </div>
-                    <div x-show="open" x-cloak class="mt-2"><x-trace-detail :trace="$edgeTrace" /></div>
+                    <div x-show="open" x-cloak class="mt-2"><x-edge-reason :edge="$row['edge']" /></div>
                     @if ($edgeTrace?->action === 'review.add_link')
                         <div x-ref="retract{{ $row['edge']->id }}" @if (! $errors->has("retract.{$row['edge']->id}")) hidden @endif class="mt-2 space-y-2 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
                             <textarea wire:model="retractReasons.{{ $row['edge']->id }}" rows="2" placeholder="取り消す理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上）"

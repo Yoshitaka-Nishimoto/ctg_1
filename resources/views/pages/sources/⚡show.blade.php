@@ -194,7 +194,7 @@ new #[Title('動画の詳細')] class extends Component
                                         <button type="button" @click="open = !open" class="text-xs text-sky-700 hover:underline dark:text-sky-400">なぜ？</button>
                                     </div>
                                     <div x-show="open" x-cloak class="mt-2">
-                                        <x-trace-detail :trace="$edge->decisionTrace" />
+                                        <x-edge-reason :edge="$edge" />
                                     </div>
                                 </li>
                             @endforeach
