@@ -639,3 +639,10 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 決定: `bootstrap/app.php` の `redirectGuestsTo` を、すべて `route('login')` に送るようにした。ログイン画面には「ユーザー登録」へのリンクがあるので、新しいユーザーも登録できる。
 - 却下した案: `/` そのものにログインフォームを表示する案（ログイン後のホームと URL が重なり、Fortify のリダイレクト先 `fortify.home=/` とも競合する）。
 - 影響: bootstrap/app.php。D-0015 と D-0019 の「`/` は登録画面へ」の記述はこの判断で置き換わる。
+
+### D-0026: 開発用に Laravel Debugbar（fruitcake/laravel-debugbar）を導入する
+- 日付 / 判断者: 2026-12-20 / human（導入の依頼）+ Claude（パッケージと設定の選定）
+- 文脈: 人間から「laravel_debuger を導入してほしい」と依頼があった。画面ごとの SQL・ビュー・Livewire コンポーネント・処理時間をブラウザ上で確認したい。
+- 決定: `fruitcake/laravel-debugbar` ^4.4 を `require-dev` に入れた（旧 `barryvdh/laravel-debugbar` は fruitcake に移管された後継）。設定ファイルは公開せず既定値を使う。`DEBUGBAR_ENABLED` が空のときは `APP_DEBUG` に従うため、ローカル（APP_DEBUG=true）でだけ表示される。`.env.example` に空の `DEBUGBAR_ENABLED=` を追加した。
+- 却下した案: Laravel Telescope（DB にテーブルを追加し、取り込みジョブの量が多いと記録が膨らむ。必要になったら別途検討する）。`require`（本番依存）に入れる案（本番で露出させないため dev 専用にする）。
+- 影響: composer.json / composer.lock / .env.example。queue サービスのジョブはリクエストではないので Debugbar の対象外（`DEBUGBAR_COLLECT_JOBS` は既定の false のまま）。
