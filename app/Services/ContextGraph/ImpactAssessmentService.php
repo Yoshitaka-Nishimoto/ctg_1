@@ -8,6 +8,7 @@ use App\Jobs\Review\AssessImpactJob;
 use App\Models\Assessment;
 use App\Models\DecisionTrace;
 use App\Models\Knowhow;
+use App\Models\Source;
 use App\Models\TranscriptSegment;
 use App\Models\User;
 use DomainException;
@@ -17,9 +18,9 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Cost / risk / benefit estimates for a review item (D-0024).
+ * Cost / risk / benefit estimates for a review item (D-0024) or a whole video (D-0029).
  *
- * Video evidence (the two know-hows' segments and summaries) comes first; Gemini's
+ * Video evidence (the know-hows' segments and summaries) comes first; Gemini's
  * Google Search grounding fills the gaps with general figures, kept labelled as
  * basis=web. Estimates never change know-hows or edges; they are reading material
  * for the human ruling, recorded as assessment.generate traces.
@@ -28,6 +29,11 @@ class ImpactAssessmentService
 {
     /** Segments around each evidence point given to the model. */
     private const MAX_SEGMENTS_PER_KNOWHOW = 4;
+
+    // A video has up to 15 know-hows; fewer segments each keeps the prompt near the review one.
+    private const MAX_KNOWHOWS_PER_SOURCE = 15;
+
+    private const MAX_SEGMENTS_PER_SOURCE_KNOWHOW = 2;
 
     public function __construct(private readonly DecisionRecorder $recorder) {}
 
@@ -41,6 +47,28 @@ class ImpactAssessmentService
      */
     public function request(DecisionTrace $reviewTrace, string $aspect, ?User $user, ?string $instruction = null): Assessment
     {
+        $instruction = $this->validate($aspect, $instruction);
+        if ($reviewTrace->actor_type === 'human' || $this->knowhowsOf($reviewTrace)->isEmpty()) {
+            throw new DomainException('予想できるのは、ノウハウどうしの関係についての AI の判断だけです。');
+        }
+
+        return $this->start(['review_trace_id' => $reviewTrace->id], $aspect, $user, $instruction);
+    }
+
+    /** Start an estimate about a whole video: its summary and know-how (D-0029). */
+    public function requestForSource(Source $source, string $aspect, ?User $user, ?string $instruction = null): Assessment
+    {
+        $instruction = $this->validate($aspect, $instruction);
+        if (! $source->currentSummary()->exists()) {
+            throw new DomainException('要約がまだない動画は予想できません。');
+        }
+
+        return $this->start(['source_id' => $source->id], $aspect, $user, $instruction);
+    }
+
+    /** @return string the trimmed instruction */
+    private function validate(string $aspect, ?string $instruction): string
+    {
         if (! array_key_exists($aspect, Assessment::ASPECTS)) {
             throw new DomainException("不明な観点です: {$aspect}");
         }
@@ -48,19 +76,21 @@ class ImpactAssessmentService
         if (mb_strlen($instruction) > self::MAX_INSTRUCTION_CHARS) {
             throw new DomainException('指示は '.self::MAX_INSTRUCTION_CHARS.' 字以内にしてください。');
         }
-        if ($reviewTrace->actor_type === 'human' || $this->knowhowsOf($reviewTrace)->isEmpty()) {
-            throw new DomainException('予想できるのは、ノウハウどうしの関係についての AI の判断だけです。');
-        }
 
-        $running = Assessment::query()->where('review_trace_id', $reviewTrace->id)
+        return $instruction;
+    }
+
+    /** @param  array{review_trace_id?: int, source_id?: int}  $target */
+    private function start(array $target, string $aspect, ?User $user, string $instruction): Assessment
+    {
+        $running = Assessment::query()->where($target)
             ->where('aspect', $aspect)->where('status', 'running')
             ->where('created_at', '>', now()->subMinutes(10))->first();
         if ($running) {
             return $running; // already being estimated
         }
 
-        $assessment = Assessment::create([
-            'review_trace_id' => $reviewTrace->id,
+        $assessment = Assessment::create($target + [
             'aspect' => $aspect,
             'instruction' => $instruction !== '' ? $instruction : null,
             'status' => 'running',
@@ -75,45 +105,25 @@ class ImpactAssessmentService
     /** Run the estimate (called by AssessImpactJob). */
     public function run(Assessment $assessment): void
     {
+        if ($assessment->source_id) {
+            $this->runForSource($assessment);
+
+            return;
+        }
+
         $reviewTrace = $assessment->reviewTrace;
         $knowhows = $this->knowhowsOf($reviewTrace);
         $segments = $this->segmentsFor($knowhows);
 
-        $webSearch = (bool) config('ctg.assessment.web_search');
-        $maxSearches = (int) config('ctg.assessment.max_searches');
-        $model = (string) config('ctg.summary_model');
-
-        try {
-            $response = (new ImpactAssessor($assessment->aspect, $webSearch, $maxSearches))->prompt(
-                $this->buildPrompt($reviewTrace, $knowhows, $segments, $assessment->instruction),
-                provider: config('ctg.text_provider'),
-                model: $model,
-            );
-        } catch (Throwable $e) {
-            $assessment->update(['status' => 'failed', 'error' => Str::limit($e->getMessage(), 500)]);
-
-            throw $e;
-        }
-
-        $result = $response->toArray();
-        $citations = collect($response->meta->citations ?? [])
-            ->map(fn ($c) => ['url' => $c->url ?? null, 'title' => $c->title ?? null])
-            ->filter(fn ($c) => $c['url'])->unique('url')->values();
-
-        $items = $this->cleanItems($result['items'] ?? [], $segments, $citations);
-        $webSources = $citations->map(fn ($c) => ['url' => $this->resolveUrl($c['url']), 'title' => $c['title']])->unique('url')->values()->all();
+        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor', $this->buildPrompt($reviewTrace, $knowhows, $segments, $assessment->instruction));
+        [$result, $items, $webSources] = $this->parse($response, $segments);
 
         $trace = $this->recorder->record(
             action: 'assessment.generate',
             actorType: 'agent',
             actorId: ImpactAssessor::class,
             subject: null,
-            rationale: sprintf('判断 #%d の「%s」を見積もった（動画 %d 件・Web %d 件・推定 %d 件）。%s',
-                $reviewTrace->id, $assessment->label(),
-                collect($items)->where('basis', 'video')->count(),
-                collect($items)->where('basis', 'web')->count(),
-                collect($items)->where('basis', 'inference')->count(),
-                Str::limit((string) ($result['summary'] ?? ''), 300)),
+            rationale: $this->rationale("判断 #{$reviewTrace->id}", $assessment, $items, $result),
             outcome: 'applied',
             inputs: [
                 'assessment_id' => $assessment->id,
@@ -131,6 +141,94 @@ class ImpactAssessmentService
             isPrecedent: false,
         );
 
+        $this->finish($assessment, $result, $items, $webSources, $trace);
+    }
+
+    /** A whole video: summary, key points, its active know-how and their evidence (D-0029). */
+    private function runForSource(Assessment $assessment): void
+    {
+        $source = $assessment->source()->with('currentSummary')->first();
+        $knowhows = Knowhow::query()->where('source_id', $source->id)->where('status', 'active')
+            ->orderByDesc('confidence')->limit(self::MAX_KNOWHOWS_PER_SOURCE)->get();
+        $segments = $this->segmentsFor($knowhows, self::MAX_SEGMENTS_PER_SOURCE_KNOWHOW);
+
+        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor_source', $this->buildSourcePrompt($source, $knowhows, $segments, $assessment->instruction));
+        [$result, $items, $webSources] = $this->parse($response, $segments);
+
+        $trace = $this->recorder->record(
+            action: 'assessment.generate',
+            actorType: 'agent',
+            actorId: ImpactAssessor::class,
+            subject: $source,
+            rationale: $this->rationale("動画 #{$source->id}", $assessment, $items, $result),
+            outcome: 'applied',
+            inputs: [
+                'assessment_id' => $assessment->id,
+                'aspect' => $assessment->aspect,
+                'instruction' => $assessment->instruction,
+                'summary_id' => $source->currentSummary?->id,
+                'knowhow_ids' => $knowhows->pluck('id')->all(),
+                'segment_ids' => $segments->pluck('id')->all(),
+                'web_search' => $webSearch,
+                'web_sources' => array_column($webSources, 'url'),
+            ],
+            policyIds: ['P-009'],
+            model: $response->meta->model ?? $model,
+            promptVersion: PromptLibrary::version(),
+            isPrecedent: false,
+        );
+
+        $this->finish($assessment, $result, $items, $webSources, $trace);
+    }
+
+    /** @return array{0: mixed, 1: string, 2: bool} response, requested model, web search on */
+    private function ask(Assessment $assessment, string $prompt, string $input): array
+    {
+        $webSearch = (bool) config('ctg.assessment.web_search');
+        $maxSearches = (int) config('ctg.assessment.max_searches');
+        $model = (string) config('ctg.summary_model');
+
+        try {
+            $response = (new ImpactAssessor($assessment->aspect, $webSearch, $maxSearches, $prompt))->prompt(
+                $input,
+                provider: config('ctg.text_provider'),
+                model: $model,
+            );
+        } catch (Throwable $e) {
+            $assessment->update(['status' => 'failed', 'error' => Str::limit($e->getMessage(), 500)]);
+
+            throw $e;
+        }
+
+        return [$response, $model, $webSearch];
+    }
+
+    /** @return array{0: array, 1: list<array>, 2: list<array{url: string, title: ?string}>} */
+    private function parse(mixed $response, Collection $segments): array
+    {
+        $result = $response->toArray();
+        $citations = collect($response->meta->citations ?? [])
+            ->map(fn ($c) => ['url' => $c->url ?? null, 'title' => $c->title ?? null])
+            ->filter(fn ($c) => $c['url'])->unique('url')->values();
+
+        $items = $this->cleanItems($result['items'] ?? [], $segments, $citations);
+        $webSources = $citations->map(fn ($c) => ['url' => $this->resolveUrl($c['url']), 'title' => $c['title']])->unique('url')->values()->all();
+
+        return [$result, $items, $webSources];
+    }
+
+    private function rationale(string $target, Assessment $assessment, array $items, array $result): string
+    {
+        return sprintf('%sの「%s」を見積もった（動画 %d 件・Web %d 件・推定 %d 件）。%s',
+            $target, $assessment->label(),
+            collect($items)->where('basis', 'video')->count(),
+            collect($items)->where('basis', 'web')->count(),
+            collect($items)->where('basis', 'inference')->count(),
+            Str::limit((string) ($result['summary'] ?? ''), 300));
+    }
+
+    private function finish(Assessment $assessment, array $result, array $items, array $webSources, DecisionTrace $trace): void
+    {
         $assessment->update([
             'status' => 'done',
             'summary' => (string) ($result['summary'] ?? ''),
@@ -149,6 +247,14 @@ class ImpactAssessmentService
             ->map(fn ($rows) => $rows->keyBy('aspect'));
     }
 
+    /** Latest estimate per video and aspect: [source_id => [aspect => Assessment]] (D-0029). */
+    public function latestForSources(Collection $sourceIds): Collection
+    {
+        return Assessment::query()->whereIn('source_id', $sourceIds)->orderBy('id')->get()
+            ->groupBy('source_id')
+            ->map(fn ($rows) => $rows->keyBy('aspect'));
+    }
+
     /** @return Collection<int, Knowhow> subject and candidate of the AI decision */
     private function knowhowsOf(DecisionTrace $trace): Collection
     {
@@ -161,12 +267,47 @@ class ImpactAssessmentService
     }
 
     /** Evidence segments of the know-hows (and their neighbours). */
-    private function segmentsFor(Collection $knowhows): Collection
+    private function segmentsFor(Collection $knowhows, int $perKnowhow = self::MAX_SEGMENTS_PER_KNOWHOW): Collection
     {
         $ids = $knowhows->flatMap(fn (Knowhow $k) => collect($k->evidence ?? [])
-            ->pluck('segment_id')->filter()->take(self::MAX_SEGMENTS_PER_KNOWHOW))->unique();
+            ->pluck('segment_id')->filter()->take($perKnowhow))->unique();
 
         return TranscriptSegment::query()->whereKey($ids)->orderBy('source_id')->orderBy('seq')->get();
+    }
+
+    private function buildSourcePrompt(Source $source, Collection $knowhows, Collection $segments, ?string $instruction = null): string
+    {
+        $summary = $source->currentSummary;
+        $lines = $instruction ? ['## 人間からの指示', $instruction, ''] : [];
+
+        array_push($lines,
+            '## 動画',
+            'タイトル: '.($source->title ?? $source->video_id),
+            '一言要約: '.$summary?->tldr,
+            '',
+            '### 要約',
+            Str::limit((string) $summary?->body_md, 6000),
+            '',
+            '### 重要な論点',
+        );
+        foreach ($summary?->key_points ?? [] as $point) {
+            $lines[] = '- '.($point['text'] ?? '');
+        }
+
+        $lines[] = '';
+        $lines[] = '## ノウハウ';
+        foreach ($knowhows as $k) {
+            $lines[] = "### [K{$k->id}] {$k->title}";
+            $lines[] = Str::limit((string) $k->body, 600);
+            $lines[] = '';
+        }
+
+        $lines[] = '## 根拠の字幕セグメント';
+        foreach ($segments as $s) {
+            $lines[] = "[S{$s->id}] ".Str::limit((string) $s->text, 1500);
+        }
+
+        return implode("\n", $lines);
     }
 
     private function buildPrompt(DecisionTrace $trace, Collection $knowhows, Collection $segments, ?string $instruction = null): string

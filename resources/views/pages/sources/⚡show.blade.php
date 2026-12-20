@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\Assessment;
 use App\Models\GraphEdge;
 use App\Models\Knowhow;
 use App\Models\Source;
+use App\Models\TranscriptSegment;
+use App\Services\ContextGraph\ImpactAssessmentService;
 use App\Services\ContextGraph\ReviewService;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
@@ -13,9 +16,46 @@ new #[Title('動画の詳細')] class extends Component
 {
     public Source $source;
 
+    /** @var array<int, string> instruction for estimates, keyed by source id (shared partial, D-0029) */
+    public array $instructions = [];
+
     public function mount(Source $source): void
     {
         $this->source = $source->load('currentSummary');
+    }
+
+    /** Ask Gemini for a cost / risk / benefit estimate of this video (D-0029). */
+    public function assess(int $sourceId, string $aspect): void
+    {
+        try {
+            app(ImpactAssessmentService::class)->requestForSource(
+                $this->source,
+                $aspect,
+                auth()->user(),
+                (string) ($this->instructions[$this->source->id] ?? ''),
+            );
+        } catch (DomainException $e) {
+            $this->addError("assess.{$this->source->id}", $e->getMessage());
+
+            return;
+        }
+
+        $this->resetErrorBag("assess.{$this->source->id}");
+        unset($this->assessments);
+    }
+
+    /** Latest estimate per aspect for this video, with the segments they cite. */
+    #[Computed]
+    public function assessments(): array
+    {
+        $latest = app(ImpactAssessmentService::class)->latestForSources(collect([$this->source->id]));
+        $segmentIds = $latest->flatten()->flatMap(fn (Assessment $a) => collect($a->items)->pluck('segment_id'))->filter()->unique();
+
+        return [
+            'latest' => $latest,
+            'segments' => TranscriptSegment::with('source:id,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
+            'running' => $latest->flatten()->contains(fn (Assessment $a) => $a->status === 'running'),
+        ];
     }
 
     #[Computed]
@@ -105,6 +145,13 @@ new #[Title('動画の詳細')] class extends Component
                     @endforeach
                 </ul>
             @endif
+
+            <h3 class="mb-2 mt-6 font-semibold">費用・リスク・利益の予想</h3>
+            <p class="mb-2 text-xs text-zinc-500">この動画のノウハウを実践する場合の見積もりです。ボタンを押したときだけ Gemini を呼びます。</p>
+            {{-- Poll only while an estimate is running. --}}
+            <div @if ($this->assessments['running']) wire:poll.4s @endif class="space-y-2">
+                @include('partials.assessment-panel', ['traceId' => $source->id, 'assessments' => $this->assessments])
+            </div>
         </section>
     @endif
 

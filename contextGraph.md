@@ -195,7 +195,7 @@
 | review.approve / review.reject / review.edit | 人間がレビュー画面で裁定時。ノウハウ画面で AI が見送った組に関係を追加したときも review.edit（`inputs.manual=true`。D-0028） | human |
 | review.add_link / review.retract_link | ノウハウ画面で、AI が判定していない組に人間が関係を追加・取り消したとき（D-0028） | human |
 | answer.generate | 質問応答時（使った根拠 ID） | agent |
-| assessment.generate | レビュー画面で費用・リスク・利益を予想したとき（parent = レビュー対象の判断。D-0024） | agent |
+| assessment.generate | 費用・リスク・利益を予想したとき。レビュー画面では parent = レビュー対象の判断（D-0024）、動画の詳細画面では subject = 動画・parent なし（D-0029） | agent |
 
 ### 3.4 ER 図
 
@@ -323,7 +323,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 | P-006 | 出力言語は日本語。固有名詞・コード・コマンドは原文のまま | — |
 | P-007 | 引用（quote_short）は 100 字以内。字幕全文を UI にそのまま表示しない（時刻リンクで元動画へ誘導） | 100 |
 | P-008 | 同一 video_id の再取り込みは明示指定時のみ。その場合は summaries の version を上げ、古いノウハウは再リンク対象にする | — |
-| P-009 | レビュー前の費用・リスク・利益の予想は、動画の根拠を優先し、ない数値だけ Web 検索の一般的な目安で補う。Web 由来は `basis=web` と出典 URL を付けて `assessments` に置き、ノウハウ・根拠・エッジには入れない（D-0024） | 検索 3 回 |
+| P-009 | レビュー前・動画の詳細画面（D-0029）での費用・リスク・利益の予想は、動画の根拠を優先し、ない数値だけ Web 検索の一般的な目安で補う。Web 由来は `basis=web` と出典 URL を付けて `assessments` に置き、ノウハウ・根拠・エッジには入れない（D-0024） | 検索 3 回 |
 
 ポリシーを変えたら §9 に記録し、`prompt_version` を上げる。
 
@@ -674,3 +674,14 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
   7. 実装は `ReviewService::addLink / retractManualLink`（人間の裁定の書き込み口をレビューと共通にする）。`ReviewService::recordRuling` は追加の inputs で既定値を上書きできるようにし、`applyEdge` は裁定の向きを優先する。修正（`correct`）は元の裁定の向きを引き継ぐ。
 - 却下した案: 同じ動画の「関係なし」をすべてレビューに回す案（28 組が並び負担が大きい）。弱い関係の語彙（「同じテーマ」など）を追加する案（前例 #47・#52 の「弱い関係では結ばない」に反する）。AI が判定していない組にも、形だけの AI の判断を作って親にする案（実際になかった判断の記録になり、判断の痕跡として誤り）。`review.add_link` もレビュー画面で修正できるようにする案（親を持たないため「裁定済み」の仕組みに乗らない。取り消しで十分と判断）。
 - 影響: §3.3 の action 一覧、§4.6、§5 の P-005、`ReviewService`、`PrecedentFinder`、`PolicyGate`、`LinkKnowhowsJob`、ノウハウ詳細画面、レビュー画面（「ノウハウ画面で追加」の表示）。
+
+### D-0029: 動画の詳細画面（要約）に、費用・リスク・利益の予想ボタンと指示欄を付ける（prompt_version v7）
+- 日付 / 判断者: 2026-12-20 / human（要望）+ Claude（設計）
+- 文脈: D-0024 の予想はレビュー項目（ノウハウどうしの関係についての AI の判断）にしか付けられず、レビュー項目のない動画（source #5 など）では予想できなかった。人間から「費用予想ができればよいので、取り込み詳細（要約）に予想ボタン 3 つと予想の指示を付けてほしい」と要望があった。
+- 決定:
+  1. `/sources/{id}` の要約欄に、レビュー画面と同じ部品（`partials/assessment-panel`）で「費用予想」「リスク予想」「利益予想」のボタンと指示欄（3 ボタン共通、300 字以内、任意）を置く。押したときだけ `AssessImpactJob` を走らせる（D-0024 と同じ。tries=1、自動実行しない）。
+  2. `assessments` に `source_id`（null 可）を追加し、`review_trace_id` を null 可にした。どちらか一方だけが入ることを CHECK 制約 `assessments_one_target` で保証する。観点ごとに最新を表示し、再予想は新しい行にする。
+  3. 入力は、動画の現在の要約（一言要約・本文・重要な論点）、有効なノウハウ（最大 15 件）、その根拠セグメント（ノウハウ 1 件につき 2 件まで）。プロンプトは動画用の `impact_assessor_source.md` を新設した（観点・basis の付け方・指示の扱いは D-0024 と同じ。項目がどのノウハウのものか分かるときは [K12] と書かせる）。
+  4. 完了時の `assessment.generate` は subject = 動画、parent なし、`is_precedent=false`。P-009 のとおり、結果はノウハウ・evidence・エッジには書かない。
+- 却下した案: 予想ボタンをノウハウごとに付ける案（要望は要約単位。ノウハウ 8〜15 件それぞれに料金がかかる）。動画用に別テーブルを作る案（表示・ジョブ・状態管理が同じで、二重になる）。`review_trace_id` に動画用のダミーの判断を作って入れる案（実際になかった判断の記録になる。D-0028 と同じ理由）。既存のプロンプトを動画にも使う案（「2 つのノウハウの関係を承認するか」という前提で書かれており、動画全体の見積もりと合わない）。
+- 影響: database/migrations/2026_12_20_000011_add_source_to_assessments_table.php、`Assessment`、`ImpactAssessmentService`（`requestForSource`・`latestForSources`、run の共通部分を分割）、`ImpactAssessor`（プロンプト名を引数に）、resources/prompts/impact_assessor_source.md、動画の詳細画面、`partials/assessment-panel`（コメントのみ）、config/ctg.php（prompt_version v7）、§3.3、§5 の P-009。

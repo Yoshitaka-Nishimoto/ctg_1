@@ -31,6 +31,12 @@ class Assessment extends Model
         return $this->belongsTo(DecisionTrace::class, 'review_trace_id');
     }
 
+    /** Set instead of reviewTrace when the estimate is about a whole video (D-0029). */
+    public function source(): BelongsTo
+    {
+        return $this->belongsTo(Source::class);
+    }
+
     public function decisionTrace(): BelongsTo
     {
         return $this->belongsTo(DecisionTrace::class, 'decision_trace_id');

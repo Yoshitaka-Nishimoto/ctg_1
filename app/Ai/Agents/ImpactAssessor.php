@@ -25,15 +25,17 @@ class ImpactAssessor implements Agent, HasStructuredOutput, HasTools
 {
     use Promptable;
 
+    /** @param  string  $prompt  impact_assessor (a review item) or impact_assessor_source (a whole video, D-0029) */
     public function __construct(
         private readonly string $aspect,
         private readonly bool $webSearch,
         private readonly int $maxSearches = 3,
+        private readonly string $prompt = 'impact_assessor',
     ) {}
 
     public function instructions(): Stringable|string
     {
-        return PromptLibrary::get('impact_assessor', [
+        return PromptLibrary::get($this->prompt, [
             'aspect' => Assessment::ASPECTS[$this->aspect] ?? $this->aspect,
             'web_rule' => $this->webSearch
                 ? '動画に数値や具体的な記述がない項目は、Web 検索で一般的な目安（相場・統計・報告値）を調べて補ってください。その項目は basis=web とし、source_url に出典 URL を入れます。'

@@ -59,6 +59,7 @@ return [
     // v4 (D-0024): impact_assessor prompt (cost / risk / benefit with web search)
     // v5 (D-0024): the reviewer can add an instruction to an estimate
     // v6 (D-0027): the linker also judges know-how of the same video
-    'prompt_version' => 'v6',
+    // v7 (D-0029): impact_assessor_source prompt (estimates for a whole video)
+    'prompt_version' => 'v7',
 
 ];
