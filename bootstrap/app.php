@@ -14,7 +14,6 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Dev only: Apache2 on WSL reverse-proxies to Sail (D-0010)
         $middleware->trustProxies(at: '*');
-
         // D-0025: guests are sent to the login page, "/" included (it links to registration).
         $middleware->redirectGuestsTo(fn () => route('login'));
     })
