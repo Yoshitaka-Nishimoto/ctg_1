@@ -25,6 +25,11 @@ class PrecedentFinder
             ->precedents()
             ->whereIn('action', $actions)
             ->whereNotNull('embedding')
+            // A ruling corrected by a later ruling on the same AI decision is no longer a precedent (D-0022).
+            ->whereNotExists(fn ($q) => $q->from('decision_traces as newer')
+                ->whereColumn('newer.parent_trace_id', 'decision_traces.parent_trace_id')
+                ->where('newer.actor_type', 'human')
+                ->whereColumn('newer.id', '>', 'decision_traces.id'))
             ->select('*')
             ->selectVectorDistance('embedding', $vector, 'distance')
             ->whereVectorSimilarTo('embedding', $vector, $minSimilarity)

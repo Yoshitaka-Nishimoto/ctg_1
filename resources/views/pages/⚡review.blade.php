@@ -38,7 +38,7 @@ new #[Title('レビュー')] class extends Component
             return;
         }
 
-        unset($this->reasons[$traceId], $this->relations[$traceId], $this->pending);
+        unset($this->reasons[$traceId], $this->relations[$traceId], $this->pending, $this->ruled);
         $this->notice = "判断 #{$traceId} を「".Display::outcome($ruling->outcome)."」として記録しました（前例 #{$ruling->id}）。";
     }
 
@@ -74,11 +74,68 @@ new #[Title('レビュー')] class extends Component
             ->orderBy('key')->pluck('label_ja', 'key');
     }
 
-    #[Computed]
-    public function recentRulings()
+    /** Ruling being corrected, its new reason and relation (D-0022). */
+    public ?int $editingId = null;
+
+    public string $editReason = '';
+
+    public string $editRelation = '';
+
+    public function startEdit(int $rulingId): void
     {
-        return DecisionTrace::query()->where('actor_type', 'human')->where('action', 'like', 'review.%')
-            ->with('parent')->latest('id')->limit(5)->get();
+        $ruling = DecisionTrace::findOrFail($rulingId);
+
+        $this->editingId = $ruling->id;
+        $this->editReason = (string) $ruling->rationale;
+        $this->editRelation = $ruling->action === 'review.edit' ? (string) ($ruling->inputs['relation'] ?? '') : '';
+        $this->resetErrorBag('editReason');
+    }
+
+    public function cancelEdit(): void
+    {
+        $this->reset('editingId', 'editReason', 'editRelation');
+        $this->resetErrorBag('editReason');
+    }
+
+    public function correct(string $verdict): void
+    {
+        $ruling = DecisionTrace::findOrFail($this->editingId);
+
+        try {
+            $correction = app(ReviewService::class)->correct(
+                $ruling,
+                auth()->user(),
+                $verdict,
+                $this->editReason,
+                $verdict === 'edit' ? $this->editRelation : null,
+            );
+        } catch (DomainException $e) {
+            $this->addError('editReason', $e->getMessage());
+
+            return;
+        }
+
+        $this->cancelEdit();
+        unset($this->ruled);
+        $this->notice = "裁定 #{$ruling->id} を修正し、「".Display::outcome($correction->outcome)."」として記録しました（新しい前例 #{$correction->id}。#{$ruling->id} は前例として使われなくなります）。";
+    }
+
+    /** Rulings in effect (the latest per AI decision), newest first. */
+    #[Computed]
+    public function ruled()
+    {
+        $rulings = app(ReviewService::class)->effectiveRulings()
+            ->with(['parent.subject', 'parent.children' => fn ($q) => $q->where('actor_type', 'human')->orderBy('id')])
+            ->latest('id')->limit(30)->get();
+
+        $candidates = Knowhow::whereKey($rulings->pluck('inputs.candidate_id')->filter()->unique())->get()->keyBy('id');
+
+        return $rulings->map(fn ($r) => [
+            'ruling' => $r,
+            'subject' => $r->parent?->subject,
+            'candidate' => $candidates->get($r->inputs['candidate_id'] ?? 0),
+            'history' => $r->parent?->children->where('id', '<', $r->id)->values() ?? collect(),
+        ]);
     }
 
     public function format(DecisionTrace $precedent): string
@@ -172,12 +229,76 @@ new #[Title('レビュー')] class extends Component
         <p class="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">レビュー待ちの判断はありません。</p>
     @endforelse
 
-    @if ($this->recentRulings->isNotEmpty())
+    @if ($this->ruled->isNotEmpty())
         <section>
-            <h2 class="mb-2 text-lg font-semibold">最近の裁定（前例）</h2>
-            <div class="space-y-2">
-                @foreach ($this->recentRulings as $ruling)
-                    <x-trace-detail :trace="$ruling" wire:key="rr-{{ $ruling->id }}" />
+            <h2 class="mb-1 text-lg font-semibold">裁定済み（修正できます）</h2>
+            <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+                修正は新しい裁定として記録され、以後はその裁定が前例として使われます。元の裁定は履歴として残ります。
+            </p>
+            <div class="space-y-3">
+                @foreach ($this->ruled as $item)
+                    @php
+                        $r = $item['ruling'];
+                        $verdictClass = match ($r->outcome) {
+                            'approved' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+                            'rejected' => 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
+                            default => 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+                        };
+                        $relationKey = $r->inputs['relation'] ?? '';
+                        $relationLabel = $this->relationOptions[$relationKey] ?? $relationKey;
+                    @endphp
+                    <article wire:key="ruled-{{ $r->id }}" class="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="rounded px-2 py-0.5 text-xs font-medium {{ $verdictClass }}">{{ Display::outcome($r->outcome) }}</span>
+                            <span class="text-zinc-500">AI の判定: {{ $this->relationOptions[$r->inputs['original_relation'] ?? ''] ?? ($r->inputs['original_relation'] ?? '?') }}
+                                @if ($r->outcome === 'overridden') → {{ $relationLabel }} @endif</span>
+                            <span class="font-mono text-xs text-zinc-400">#{{ $r->id }} · {{ Display::datetime($r->created_at) }}</span>
+                            @if ($item['history']->isNotEmpty())
+                                <span class="rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">修正 {{ $item['history']->count() }} 回</span>
+                            @endif
+                            @if ($editingId !== $r->id)
+                                <button type="button" wire:click="startEdit({{ $r->id }})" class="ml-auto rounded-lg border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800">修正</button>
+                            @endif
+                        </div>
+
+                        <p class="mt-2">
+                            @if ($item['subject'])<a href="{{ route('knowhows.show', $item['subject']) }}" wire:navigate class="hover:underline">{{ $item['subject']->title }}</a>@endif
+                            <span class="text-zinc-400">／</span>
+                            @if ($item['candidate'])<a href="{{ route('knowhows.show', $item['candidate']) }}" wire:navigate class="hover:underline">{{ $item['candidate']->title }}</a>@endif
+                        </p>
+                        <p class="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">理由: {{ $r->rationale }}</p>
+
+                        @if ($item['history']->isNotEmpty())
+                            <details class="mt-2 text-xs text-zinc-500">
+                                <summary class="cursor-pointer">修正前の裁定</summary>
+                                <ul class="mt-1 space-y-1">
+                                    @foreach ($item['history'] as $old)
+                                        <li class="line-through decoration-zinc-400">#{{ $old->id }} {{ Display::datetime($old->created_at) }} {{ Display::outcome($old->outcome) }}: {{ $old->rationale }}</li>
+                                    @endforeach
+                                </ul>
+                            </details>
+                        @endif
+
+                        @if ($editingId === $r->id)
+                            <div class="mt-3 space-y-2 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+                                <textarea wire:model="editReason" rows="3" class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"></textarea>
+                                @error('editReason') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button type="button" wire:click="correct('approve')" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">承認に修正</button>
+                                    <button type="button" wire:click="correct('reject')" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500">却下に修正</button>
+                                    <select wire:model="editRelation" class="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+                                        <option value="">関係を選ぶ…</option>
+                                        @foreach ($this->relationOptions as $key => $optionLabel)
+                                            <option value="{{ $key }}">{{ $optionLabel }}（{{ $key }}）</option>
+                                        @endforeach
+                                    </select>
+                                    <button type="button" wire:click="correct('edit')" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-white dark:border-zinc-700 dark:hover:bg-zinc-800">関係を変更して承認</button>
+                                    <button type="button" wire:click="cancelEdit" class="ml-auto text-sm text-zinc-500 hover:underline">キャンセル</button>
+                                </div>
+                                <p class="text-xs text-zinc-500">理由を書き直して、裁定を選んでください（{{ ReviewService::MIN_REASON_CHARS }} 字以上）。理由だけを直す場合も、同じ裁定のボタンを押します。</p>
+                            </div>
+                        @endif
+                    </article>
                 @endforeach
             </div>
         </section>

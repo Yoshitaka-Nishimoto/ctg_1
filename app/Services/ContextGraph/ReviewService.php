@@ -46,59 +46,21 @@ class ReviewService
      */
     public function rule(DecisionTrace $aiTrace, User $user, string $verdict, string $reason, ?string $relation = null): DecisionTrace
     {
-        $reason = trim($reason);
+        [$reason, $final] = $this->validateRuling($aiTrace, $verdict, $reason, $relation);
 
-        if (! in_array($verdict, self::VERDICTS, true)) {
-            throw new DomainException("不明な裁定です: {$verdict}");
-        }
-        if (mb_strlen($reason) < self::MIN_REASON_CHARS) {
-            throw new DomainException('理由は '.self::MIN_REASON_CHARS.' 字以上で入力してください。');
-        }
         if ($aiTrace->outcome !== 'needs_review') {
             throw new DomainException('この判断はレビュー待ちではありません。');
         }
 
-        $inputs = $aiTrace->inputs ?? [];
-        $original = (string) ($inputs['relation'] ?? '');
-        $final = $verdict === 'edit' ? (string) $relation : $original;
-
-        if ($verdict !== 'reject') {
-            $final = $this->usableRelation($final);
-        }
-
-        return DB::transaction(function () use ($aiTrace, $user, $verdict, $reason, $inputs, $original, $final) {
+        return DB::transaction(function () use ($aiTrace, $user, $verdict, $reason, $final) {
             // Lock the AI trace row so two reviewers cannot rule on it twice.
             DecisionTrace::query()->whereKey($aiTrace->id)->lockForUpdate()->first();
 
             if ($aiTrace->children()->where('actor_type', 'human')->exists()) {
-                throw new DomainException('この判断はすでに裁定済みです。');
+                throw new DomainException('この判断はすでに裁定済みです。修正する場合は「裁定済み」の一覧から修正してください。');
             }
 
-            $ruling = $this->recorder->record(
-                action: "review.{$verdict}",
-                actorType: 'human',
-                actorId: (string) $user->id,
-                subject: $aiTrace->subject,
-                rationale: $reason,
-                outcome: match ($verdict) {
-                    'approve' => 'approved',
-                    'reject' => 'rejected',
-                    'edit' => 'overridden',
-                },
-                inputs: [
-                    'relation' => $verdict === 'reject' ? $original : $final,
-                    'original_relation' => $original,
-                    'candidate_type' => $inputs['candidate_type'] ?? 'knowhow',
-                    'candidate_id' => $inputs['candidate_id'] ?? null,
-                    'direction' => $inputs['direction'] ?? 'new_to_candidate',
-                    'similarity' => $inputs['similarity'] ?? null,
-                    'pair_summary' => $inputs['pair_summary'] ?? null,
-                ],
-                policyIds: $aiTrace->policy_ids ?? [],
-                parent: $aiTrace,
-                isPrecedent: true,
-                embeddingText: trim(($inputs['pair_summary'] ?? '')." AIの判断: {$original}"),
-            );
+            $ruling = $this->recordRuling($aiTrace, $user, $verdict, $reason, $final);
 
             if ($verdict !== 'reject') {
                 $this->applyEdge($aiTrace, $ruling, $final);
@@ -106,6 +68,119 @@ class ReviewService
 
             return $ruling;
         });
+    }
+
+    /**
+     * Correct an earlier human ruling (D-0022). Traces are append-only, so the correction
+     * is a new ruling on the same AI decision (inputs.corrects_trace_id = the old ruling);
+     * the latest ruling is the effective one. Edges made by the old ruling are retracted
+     * and the new verdict is applied.
+     */
+    public function correct(DecisionTrace $ruling, User $user, string $verdict, string $reason, ?string $relation = null): DecisionTrace
+    {
+        if ($ruling->actor_type !== 'human' || ! str_starts_with($ruling->action, 'review.') || ! $ruling->parent_trace_id) {
+            throw new DomainException('修正できるのは、レビュー画面での人間の裁定だけです。');
+        }
+        if (($ruling->inputs['decision'] ?? null) === 'vocabulary') {
+            throw new DomainException('関係語彙の採用・却下はこの画面では修正できません。');
+        }
+        if ($ruling->outcome !== 'rejected' && ($ruling->inputs['relation'] ?? null) === 'duplicate_of') {
+            throw new DomainException('重複として統合した裁定は修正できません（統合の取り消しは未対応です）。');
+        }
+
+        $aiTrace = $ruling->parent;
+        [$reason, $final] = $this->validateRuling($aiTrace, $verdict, $reason, $relation);
+
+        return DB::transaction(function () use ($ruling, $aiTrace, $user, $verdict, $reason, $final) {
+            DecisionTrace::query()->whereKey($aiTrace->id)->lockForUpdate()->first();
+
+            $latestId = $aiTrace->children()->where('actor_type', 'human')->max('id');
+            if ((int) $latestId !== (int) $ruling->id) {
+                throw new DomainException('この裁定には、より新しい裁定があります。最新の裁定を修正してください。');
+            }
+
+            $correction = $this->recordRuling($aiTrace, $user, $verdict, $reason, $final, ['corrects_trace_id' => $ruling->id]);
+
+            foreach (GraphEdge::query()->active()->where('decision_trace_id', $ruling->id)->get() as $edge) {
+                $this->edges->retract($edge, $correction);
+            }
+
+            if ($verdict !== 'reject') {
+                $this->applyEdge($aiTrace, $correction, $final);
+            }
+
+            return $correction;
+        });
+    }
+
+    /**
+     * Rulings currently in effect: the latest human ruling on each AI decision.
+     */
+    public function effectiveRulings(): Builder
+    {
+        return DecisionTrace::query()
+            ->where('actor_type', 'human')
+            ->where('action', 'like', 'review.%')
+            ->whereNotNull('parent_trace_id')
+            ->whereRaw("coalesce(inputs->>'decision', '') <> 'vocabulary'")
+            ->whereNotExists(fn ($q) => $q->from('decision_traces as newer')
+                ->whereColumn('newer.parent_trace_id', 'decision_traces.parent_trace_id')
+                ->where('newer.actor_type', 'human')
+                ->whereColumn('newer.id', '>', 'decision_traces.id'));
+    }
+
+    /** @return array{0: string, 1: string} trimmed reason and the relation to apply */
+    private function validateRuling(?DecisionTrace $aiTrace, string $verdict, string $reason, ?string $relation): array
+    {
+        $reason = trim($reason);
+
+        if (! $aiTrace) {
+            throw new DomainException('元の判断が見つかりません。');
+        }
+        if (! in_array($verdict, self::VERDICTS, true)) {
+            throw new DomainException("不明な裁定です: {$verdict}");
+        }
+        if (mb_strlen($reason) < self::MIN_REASON_CHARS) {
+            throw new DomainException('理由は '.self::MIN_REASON_CHARS.' 字以上で入力してください。');
+        }
+
+        $original = (string) ($aiTrace->inputs['relation'] ?? '');
+        $final = $verdict === 'edit' ? (string) $relation : $original;
+
+        return [$reason, $verdict === 'reject' ? $original : $this->usableRelation($final)];
+    }
+
+    /** @param  array<string, mixed>  $extraInputs */
+    private function recordRuling(DecisionTrace $aiTrace, User $user, string $verdict, string $reason, string $final, array $extraInputs = []): DecisionTrace
+    {
+        $inputs = $aiTrace->inputs ?? [];
+        $original = (string) ($inputs['relation'] ?? '');
+
+        return $this->recorder->record(
+            action: "review.{$verdict}",
+            actorType: 'human',
+            actorId: (string) $user->id,
+            subject: $aiTrace->subject,
+            rationale: $reason,
+            outcome: match ($verdict) {
+                'approve' => 'approved',
+                'reject' => 'rejected',
+                'edit' => 'overridden',
+            },
+            inputs: [
+                'relation' => $final,
+                'original_relation' => $original,
+                'candidate_type' => $inputs['candidate_type'] ?? 'knowhow',
+                'candidate_id' => $inputs['candidate_id'] ?? null,
+                'direction' => $inputs['direction'] ?? 'new_to_candidate',
+                'similarity' => $inputs['similarity'] ?? null,
+                'pair_summary' => $inputs['pair_summary'] ?? null,
+            ] + $extraInputs,
+            policyIds: $aiTrace->policy_ids ?? [],
+            parent: $aiTrace,
+            isPrecedent: true,
+            embeddingText: trim(($inputs['pair_summary'] ?? '')." AIの判断: {$original}"),
+        );
     }
 
     private function applyEdge(DecisionTrace $aiTrace, DecisionTrace $ruling, string $relation): void

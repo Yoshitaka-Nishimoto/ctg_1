@@ -136,9 +136,12 @@ new #[Title('ノウハウの詳細')] class extends Component
             @forelse ($this->traces as $trace)
                 <div wire:key="t-{{ $trace->id }}">
                     <x-trace-detail :trace="$trace" />
-                    @foreach ($trace->children->where('actor_type', 'human') as $ruling)
-                        <div class="ml-6 mt-1 border-l-2 border-violet-300 pl-3">
-                            <p class="text-xs text-violet-700 dark:text-violet-300">人間の裁定</p>
+                    @php $humanRulings = $trace->children->where('actor_type', 'human')->sortBy('id'); @endphp
+                    @foreach ($humanRulings as $ruling)
+                        <div @class(['ml-6 mt-1 border-l-2 border-violet-300 pl-3', 'opacity-60' => $ruling->id !== $humanRulings->last()->id])>
+                            <p class="text-xs text-violet-700 dark:text-violet-300">
+                                人間の裁定@if ($ruling->id !== $humanRulings->last()->id)（後の裁定で修正済み・前例として使われません）@endif
+                            </p>
                             <x-trace-detail :trace="$ruling->setRelation('parent', null)" />
                         </div>
                     @endforeach

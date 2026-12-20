@@ -592,3 +592,16 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 決定: 保存は UTC のまま、表示だけ `config('ctg.display_timezone')`（既定 `Asia/Tokyo`、`.env` の `CTG_DISPLAY_TIMEZONE` で変更可）に変換する（`App\Support\Display::datetime()`）。取り込み一覧の取り込み日時と、判断の記録の日時に使う。
 - 却下した案: `app.timezone` を `Asia/Tokyo` にする案（既存の UTC の行と新しい JST の行が混ざり、判断の記録の時系列が狂う）。
 - 影響: config/ctg.php、app/Support/Display.php、resources/views/pages/⚡home.blade.php、resources/views/components/trace-detail.blade.php。
+
+### D-0022: 人間の裁定を修正できるようにする（追記で訂正し、最新の裁定を有効とする）
+- 日付 / 判断者: 2026-12-20 / agent（人間の要望「review の編集が無いので直せない」による）
+- 文脈: `/review` で裁定した後、理由や判定を直す手段がなかった。`decision_traces` は追記のみ（D-0002）なので、行を更新して直すことはできない。
+- 決定:
+  1. 修正は、同じ AI 判断（parent）に対する**新しい人間の裁定**として追記する。`inputs.corrects_trace_id` に修正前の裁定の ID を入れる。action / outcome は通常の裁定と同じ（`review.approve / reject / edit`）。
+  2. **有効な裁定は、各 AI 判断に対する最新の人間の裁定**とする（`ReviewService::effectiveRulings()`）。修正前の裁定は `is_precedent=true` のまま残るが、`PrecedentFinder` は、同じ親に後の人間の裁定がある裁定を前例として使わない。
+  3. 修正前の裁定が作ったエッジは `retracted` にし（`decision_trace_id` は修正の裁定）、新しい判定でエッジを作る。同じ関係に戻した場合は、取り消したエッジが再び有効になる。
+  4. 修正できるのは最新の裁定だけ（古い裁定を修正しようとすると拒否する）。重複として統合した裁定（`duplicate_of` の承認）は修正できない（統合の取り消しは未対応）。関係語彙の採用・却下も対象外。
+  5. 画面: `/review` の「裁定済み（修正できます）」に有効な裁定を一覧し、「修正」で前の理由が入ったフォームを開く。修正前の裁定は履歴として表示する。ノウハウの詳細でも、修正済みの裁定を「前例として使われません」と表示する。
+- 却下した案: `decision_traces` の行を更新する案（追記のみの原則に反し、「人間が最初にどう判断したか」が失われる）。修正前の裁定の `is_precedent` を false にする案（行の更新になる）。
+- 影響: app/Services/ContextGraph/{ReviewService,PrecedentFinder}.php、resources/views/pages/⚡review.blade.php、resources/views/pages/knowhows/⚡show.blade.php。
+- 前例参照: D-0002（追記のみ）、D-0019 の 5（二重裁定の防止）
