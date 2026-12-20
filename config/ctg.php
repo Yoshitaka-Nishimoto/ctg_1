@@ -36,6 +36,10 @@ return [
     // P-001: ASR fallback when no subtitle track exists
     'asr_fallback_enabled' => (bool) env('CTG_ASR_FALLBACK', false),
 
+    // §4.4: transcripts above this estimate are not summarized (map-reduce is not implemented, D-0018).
+    // Gemini models accept far more than the 120k assumed for Claude at design time.
+    'max_transcript_tokens' => (int) env('CTG_MAX_TRANSCRIPT_TOKENS', 600000),
+
     // P-007: max length of evidence quotes
     'quote_max_chars' => 100,
 

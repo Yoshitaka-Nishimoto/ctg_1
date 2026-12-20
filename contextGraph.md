@@ -536,3 +536,22 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: `embedding` を NOT NULL のままにし、`ctg:reembed` で別名の列を作ってから入れ替える案（入れ替えの間に二重の列とインデックスが必要になり、HNSW の再構築コストも倍になる）。DB トリガーで `decision_traces` の UPDATE/DELETE を禁止する案（CLAUDE.md の指定はモデルイベントで、トリガーにすると `ctg:reembed` の埋め込み更新も止まる。必要になったら embedding 列以外の UPDATE だけを禁止するトリガーとして再検討する）。
 - 影響: database/migrations/2026_12_20_00000{1..8}_*.php、app/Models/*、app/Services/ContextGraph/Embedder.php、app/Console/Commands/ReembedCommand.php、database/seeders/RelationTypeSeeder.php、AppServiceProvider（enforceMorphMap）。
 - 前例参照: D-0002（追記のみ）、D-0014（1536 次元）
+
+### D-0018: Phase 6 の取り込みパイプラインで §4 から補った点・変えた点
+- 日付 / 判断者: 2026-12-20 / agent
+- 文脈: Phase 6 を実装し、`SVUymPVBvfo` と関連動画 `zbb1ywHqW2A` で動作確認した。実際の yt-dlp の出力と Gemini での実行から、§4 のままでは不都合な点が見つかった。
+- 決定:
+  1. **P-001 の「自動字幕」は原語の音声認識トラックだけを指す。** YouTube は英語動画にも機械翻訳の自動字幕 `ja` を出すため、§5 の順のままだと「英語の音声認識 → 機械翻訳の日本語」という二重に劣化した字幕を選んでしまう。`<lang>-orig` または動画の言語と一致する自動字幕だけを候補にし、機械翻訳の自動字幕は選ばない（件数は trace に残す）。要約は日本語で出力するので、原語のまま渡す方が正確。`live_chat` は字幕ではないので手動字幕の候補から除く。実装は `SubtitleTrackSelector`。
+  2. **map-reduce 要約は実装せず、上限を `ctg.max_transcript_tokens`（既定 600k）にした。** §4.4 の 120k は Claude を想定した値で、Gemini は 1M トークンを受け付ける（D-0016）。上限を超える字幕は `status=failed` とし、理由を `error` に残す。必要になったら map-reduce を実装する。
+  3. **ASR フォールバック（P-001 の最後）は未実装。** `CTG_ASR_FALLBACK=false` が既定のため。字幕がない動画は `transcript.select_track`（outcome=skipped）を記録して `status=failed` にする。有効にした場合も `transcript.fallback_asr`（skipped、未実装と明記）を記録して止める。
+  4. **知見と概念の埋め込みは `LinkKnowhowsJob` の冒頭で行う**（`SummarizeJob` では行わない）。`SummarizeJob` は AI の結果をすべて 1 トランザクションで保存し、その後に失敗しうる処理を置かない。こうすると、リトライで要約やノウハウが二重に作られない。`LinkKnowhowsJob` はノウハウごとに既存の link 判断があれば飛ばすので、リトライしても判断が重複しない。
+  5. **VideoSummarizer の出力スキーマに `evidence_quote` と `excluded_note` を追加した。** §3.1 の `evidence.quote_short` に入れる引用と、§4.4 の「除外したものの傾向を rationale に残す」を、モデルに直接出させるため。引用は原文のまま 100 字以内（P-007）。
+  6. **KnowhowLinker の出力に `direction` と `conflicts_with_precedent` を追加した。** 有向の関係（supports / extends など）の向きを決めるため。P-005 の判定は、モデルの自己申告と、決定的な規則（`used_precedent_ids` のうち、同じ関係を人間が却下・変更した前例があるか）の OR にした。
+  7. **P-002 の解釈**: `duplicate_of` の判定で、類似度が `dup_review_threshold` 以上ならレビューに回し、未満なら skipped（重複とみなさない）として trace だけ残す。どちらの場合もエッジは自動で作らない。
+  8. 語彙にない関係のキー（`other:` を付けずに返されたもの）は `other:<キー>` として扱い、`relation_types` に `proposed` で登録する（§4.5 手順 6）。
+  9. `DecisionRecorder` は、前例（`is_precedent=true`）の trace だけをその場で埋め込む。前例検索の対象が前例だけだから。他の trace は `ctg:reembed --table=decision_traces --missing` で後から埋め込める。
+  10. `.env` に `DB_QUEUE_RETRY_AFTER=660` を追加した。database キューの既定 90 秒のままだと、`--timeout=600` のワーカーで 90 秒を超えるジョブ（要約・関係付け）が実行中に別ワーカーへ再配布され、二重に実行される。
+  11. VTT と解析済みの行は `storage/app/private/yt/{video_id}/` に置き、キューのペイロードには入れない（.gitignore 済み）。
+- 却下した案: 機械翻訳の自動字幕 `ja` を P-001 どおりに優先する案（品質が落ちる）。map-reduce を先に実装する案（Gemini では当面不要で、プロンプトが 2 種類必要になる）。`SummarizeJob` で埋め込みまで行う案（埋め込みの失敗でリトライすると要約が二重になる）。
+- 影響: §4.1〜§4.5 の実装、`app/Services/Youtube/*`、`app/Services/ContextGraph/*`、`app/Jobs/Ingest/*`、`app/Ai/*`、`resources/prompts/*`、`config/ctg.php`（max_transcript_tokens）、`.env` / `.env.example`。§5 の P-001 の記述は本エントリの解釈で読む。
+- 前例参照: D-0016（Gemini）、D-0017（埋め込み列の nullable）

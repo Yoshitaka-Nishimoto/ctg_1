@@ -226,7 +226,7 @@ app/
 - [x] Phase 3 Apache2 リバースプロキシ（人間の sudo 待ち）
 - [x] Phase 4 AI SDK + Livewire（人間のキー記入待ち）
 - [x] Phase 5 スキーマ
-- [ ] Phase 6 取り込みパイプライン
+- [x] Phase 6 取り込みパイプライン
 - [ ] Phase 7 Livewire 画面
 - [ ] Phase 8 テスト
 - [ ] Phase 9 graphify
