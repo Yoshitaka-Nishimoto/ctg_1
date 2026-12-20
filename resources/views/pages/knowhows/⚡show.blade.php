@@ -1,8 +1,12 @@
 <?php
 
 use App\Models\DecisionTrace;
+use App\Models\GraphEdge;
 use App\Models\Knowhow;
+use App\Models\RelationType;
 use App\Services\ContextGraph\GraphQuery;
+use App\Services\ContextGraph\PolicyGate;
+use App\Services\ContextGraph\ReviewService;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -12,9 +16,131 @@ new #[Title('ノウハウの詳細')] class extends Component
 {
     public Knowhow $knowhow;
 
+    // "Add a relation" form (D-0028)
+    public string $linkQuery = '';
+
+    public ?int $linkTargetId = null;
+
+    public string $linkRelation = '';
+
+    /** out: this know-how → target, in: target → this know-how */
+    public string $linkDirection = 'out';
+
+    public string $linkReason = '';
+
+    /** @var array<int, string> reason per edge id, for taking back a link a human added */
+    public array $retractReasons = [];
+
+    public ?string $notice = null;
+
     public function mount(Knowhow $knowhow): void
     {
         $this->knowhow = $knowhow->load('source', 'mergedInto');
+    }
+
+    /** Relations a human may add between two know-hows (duplicate_of goes through /review). */
+    #[Computed]
+    public function relationOptions()
+    {
+        return RelationType::query()->whereIn('status', ['core', 'accepted'])
+            ->whereNotIn('key', [...PolicyGate::NOT_FOR_KNOWHOW_PAIRS, 'duplicate_of'])
+            ->orderBy('key')->get(['key', 'label_ja', 'directed'])->keyBy('key');
+    }
+
+    /**
+     * Know-hows to link to: the same video's by default, or a title / body search.
+     * Each carries the AI's earlier decision on the pair, if any.
+     */
+    #[Computed]
+    public function linkCandidates()
+    {
+        $q = trim($this->linkQuery);
+
+        $candidates = Knowhow::query()
+            ->with('source:id,title')
+            ->whereKeyNot($this->knowhow->id)
+            ->where('status', 'active')
+            ->when($q === '', fn ($query) => $query->where('source_id', $this->knowhow->source_id))
+            ->when($q !== '', function ($query) use ($q) {
+                $like = '%'.addcslashes($q, '%_\\').'%';
+                $query->where(fn ($w) => $w->where('title', 'ilike', $like)->orWhere('body', 'ilike', $like));
+            })
+            ->orderBy('source_id')->orderBy('id')
+            ->limit(30)
+            ->get();
+
+        $ids = $candidates->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $self = $this->knowhow->id;
+
+        // AI link decisions on (this, candidate) pairs in either direction, latest per partner.
+        $traces = DecisionTrace::query()
+            ->where('subject_type', 'knowhow')
+            ->where('actor_type', '!=', 'human')
+            ->whereIn('action', \App\Jobs\Ingest\LinkKnowhowsJob::LINK_ACTIONS)
+            ->where(fn ($w) => $w
+                ->where(fn ($w) => $w->where('subject_id', $self)->whereIn('inputs->candidate_id', $ids))
+                ->orWhere(fn ($w) => $w->whereIn('subject_id', $candidates->pluck('id'))->where('inputs->candidate_id', (string) $self)))
+            ->with(['children' => fn ($c) => $c->where('actor_type', 'human')])
+            ->orderBy('id')
+            ->get()
+            ->keyBy(fn ($t) => (int) $t->subject_id === $self ? (int) ($t->inputs['candidate_id'] ?? 0) : (int) $t->subject_id);
+
+        return $candidates->map(fn ($k) => ['knowhow' => $k, 'ai' => $traces->get($k->id)]);
+    }
+
+    #[Computed]
+    public function selectedCandidate(): ?array
+    {
+        return $this->linkTargetId ? $this->linkCandidates->first(fn ($c) => $c['knowhow']->id === $this->linkTargetId) : null;
+    }
+
+    public function updatedLinkQuery(): void
+    {
+        $this->linkTargetId = null;
+    }
+
+    public function addLink(): void
+    {
+        $target = Knowhow::find($this->linkTargetId);
+
+        if (! $target) {
+            $this->addError('link', '結ぶ相手のノウハウを選んでください。');
+
+            return;
+        }
+        if ($this->linkRelation === '') {
+            $this->addError('link', '関係を選んでください。');
+
+            return;
+        }
+
+        try {
+            $trace = app(ReviewService::class)->addLink($this->knowhow, $target, $this->linkRelation, $this->linkDirection !== 'in', $this->linkReason, auth()->user());
+        } catch (DomainException $e) {
+            $this->addError('link', $e->getMessage());
+
+            return;
+        }
+
+        $label = $this->relationOptions->get($trace->inputs['relation'])?->label_ja ?? $trace->inputs['relation'];
+        $this->notice = "「{$target->title}」との関係「{$label}」を追加しました（判断 #{$trace->id}。前例として次回からの AI の判断に使われます）。";
+        $this->reset('linkTargetId', 'linkRelation', 'linkDirection', 'linkReason');
+        $this->resetErrorBag('link');
+        unset($this->neighborhood, $this->traces, $this->linkCandidates, $this->selectedCandidate);
+    }
+
+    public function retractLink(int $edgeId): void
+    {
+        try {
+            app(ReviewService::class)->retractManualLink(GraphEdge::findOrFail($edgeId), auth()->user(), (string) ($this->retractReasons[$edgeId] ?? ''));
+        } catch (DomainException $e) {
+            $this->addError("retract.{$edgeId}", $e->getMessage());
+
+            return;
+        }
+
+        unset($this->retractReasons[$edgeId], $this->neighborhood, $this->traces, $this->linkCandidates);
+        $this->notice = '追加した関係を取り消しました。';
     }
 
     /** 1–2 hop neighborhood (contextGraph.md §7). */
@@ -111,9 +237,28 @@ new #[Title('ノウハウの詳細')] class extends Component
                             <span class="text-zinc-600 dark:text-zinc-400">{{ $row['node']?->name ?? $row['node']?->tldr ?? '?' }}</span>
                         @endif
                         <span class="text-xs text-zinc-400">{{ number_format($row['edge']->weight, 2) }}</span>
+                        @php $edgeTrace = $row['edge']->decisionTrace; @endphp
+                        @if ($edgeTrace?->actor_type === 'human')
+                            <span class="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                                {{ $edgeTrace->action === 'review.add_link' || ($edgeTrace->inputs['manual'] ?? false) ? '人間が追加' : '人間が裁定' }}
+                            </span>
+                        @endif
                         <button type="button" @click="open = !open" class="text-xs text-sky-700 hover:underline dark:text-sky-400">なぜ？</button>
+                        @if ($edgeTrace?->action === 'review.add_link')
+                            <button type="button" @click="$refs.retract{{ $row['edge']->id }}.hidden = !$refs.retract{{ $row['edge']->id }}.hidden" class="text-xs text-red-700 hover:underline dark:text-red-400">取り消す</button>
+                        @elseif ($edgeTrace?->action === 'review.edit' && ($edgeTrace->inputs['manual'] ?? false))
+                            <a href="{{ route('review') }}" wire:navigate class="text-xs text-zinc-500 hover:underline">レビュー画面で修正</a>
+                        @endif
                     </div>
-                    <div x-show="open" x-cloak class="mt-2"><x-trace-detail :trace="$row['edge']->decisionTrace" /></div>
+                    <div x-show="open" x-cloak class="mt-2"><x-trace-detail :trace="$edgeTrace" /></div>
+                    @if ($edgeTrace?->action === 'review.add_link')
+                        <div x-ref="retract{{ $row['edge']->id }}" @if (! $errors->has("retract.{$row['edge']->id}")) hidden @endif class="mt-2 space-y-2 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+                            <textarea wire:model="retractReasons.{{ $row['edge']->id }}" rows="2" placeholder="取り消す理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上）"
+                                      class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"></textarea>
+                            @error("retract.{$row['edge']->id}") <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                            <button type="button" wire:click="retractLink({{ $row['edge']->id }})" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500">この関係を取り消す</button>
+                        </div>
+                    @endif
                 </li>
             @empty
                 <li class="p-3 text-zinc-500">つながりはまだありません。</li>
@@ -129,6 +274,98 @@ new #[Title('ノウハウの詳細')] class extends Component
             </ul>
         @endif
     </section>
+
+    @if ($knowhow->status === 'active')
+    <section class="rounded-xl border border-violet-200 bg-white p-5 text-sm dark:border-violet-900 dark:bg-zinc-900">
+        <h2 class="text-lg font-semibold">関係を追加</h2>
+        <p class="mt-1 text-zinc-600 dark:text-zinc-400">
+            AI が見落とした関係を、人間が直接結びます。理由は前例として保存され、次回から AI の判断に使われます（{{ ReviewService::MIN_REASON_CHARS }} 字以上）。
+        </p>
+
+        @if ($notice)
+            <p class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $notice }}</p>
+        @endif
+
+        <input type="text" wire:model.live.debounce.400ms="linkQuery" placeholder="相手を検索（空欄なら同じ動画のノウハウを表示）"
+               class="mt-3 w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+
+        <ul class="mt-2 max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            @forelse ($this->linkCandidates as $c)
+                @php
+                    $k = $c['knowhow'];
+                    $ai = $c['ai'];
+                    $aiLabel = $ai ? (($ai->inputs['relation'] ?? '') === 'none' ? '関係なし' : ($this->relationOptions->get($ai->inputs['relation'] ?? '')?->label_ja ?? ($ai->inputs['relation'] ?? '?'))) : null;
+                @endphp
+                <li wire:key="lc-{{ $k->id }}">
+                    <label class="flex cursor-pointer items-start gap-2 p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800">
+                        <input type="radio" wire:model.live="linkTargetId" value="{{ $k->id }}" class="mt-1">
+                        <span class="flex-1">
+                            <span class="font-medium">{{ $k->title }}</span>
+                            @if ($k->source_id !== $knowhow->source_id)
+                                <span class="block text-xs text-zinc-500">出典: {{ $k->source?->title }}</span>
+                            @endif
+                        </span>
+                        @if ($ai)
+                            <span class="shrink-0 rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                                AI: {{ $aiLabel }} · {{ Display::outcome($ai->outcome) }}@if ($ai->children->isNotEmpty()) · 裁定済み @endif
+                            </span>
+                        @endif
+                    </label>
+                </li>
+            @empty
+                <li class="p-2 text-zinc-500">該当するノウハウはありません。</li>
+            @endforelse
+        </ul>
+
+        @if ($sel = $this->selectedCandidate)
+            <div class="mt-3 space-y-3 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+                <p>
+                    相手: <a href="{{ route('knowhows.show', $sel['knowhow']) }}" wire:navigate class="font-semibold hover:underline">{{ $sel['knowhow']->title }}</a>
+                </p>
+                <p class="text-zinc-600 dark:text-zinc-400">{{ $sel['knowhow']->body }}</p>
+
+                @if ($sel['ai'])
+                    <details class="text-xs" @if ($sel['ai']->outcome === 'skipped') open @endif>
+                        <summary class="cursor-pointer text-zinc-500">この組に対する AI の判断 #{{ $sel['ai']->id }}</summary>
+                        <div class="mt-1"><x-trace-detail :trace="$sel['ai']" /></div>
+                    </details>
+                @endif
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <select wire:model.live="linkDirection" class="rounded-lg border border-zinc-300 px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-900">
+                        <option value="out">このノウハウ → 相手</option>
+                        <option value="in">相手 → このノウハウ</option>
+                    </select>
+                    <select wire:model.live="linkRelation" class="rounded-lg border border-zinc-300 px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-900">
+                        <option value="">関係を選ぶ…</option>
+                        @foreach ($this->relationOptions as $key => $type)
+                            <option value="{{ $key }}">{{ $type->label_ja }}（{{ $key }}）</option>
+                        @endforeach
+                    </select>
+                </div>
+                @if ($linkRelation !== '' && $this->relationOptions->get($linkRelation))
+                    @php
+                        $type = $this->relationOptions->get($linkRelation);
+                        [$fromTitle, $toTitle] = $linkDirection === 'in' ? [$sel['knowhow']->title, $knowhow->title] : [$knowhow->title, $sel['knowhow']->title];
+                    @endphp
+                    <p class="text-zinc-700 dark:text-zinc-300">
+                        @if ($type->directed)
+                            「{{ $fromTitle }}」は「{{ $toTitle }}」を<strong>{{ $type->label_ja }}</strong>
+                        @else
+                            「{{ $knowhow->title }}」と「{{ $sel['knowhow']->title }}」は<strong>{{ $type->label_ja }}</strong>（向きなし）
+                        @endif
+                    </p>
+                @endif
+
+                <textarea wire:model="linkReason" rows="3" placeholder="理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上。なぜこの関係があると言えるか）"
+                          class="w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"></textarea>
+                @error('link') <p class="text-red-600">{{ $message }}</p> @enderror
+
+                <button type="button" wire:click="addLink" class="rounded-lg bg-violet-600 px-3 py-1.5 font-medium text-white hover:bg-violet-500">関係を追加</button>
+            </div>
+        @endif
+    </section>
+    @endif
 
     <section>
         <h2 class="mb-3 text-lg font-semibold">判断の履歴</h2>

@@ -99,7 +99,10 @@ class ReviewService
                 throw new DomainException('この裁定には、より新しい裁定があります。最新の裁定を修正してください。');
             }
 
-            $correction = $this->recordRuling($aiTrace, $user, $verdict, $reason, $final, ['corrects_trace_id' => $ruling->id]);
+            // Keep the direction the corrected ruling used (a ruling added on the know-how page may
+            // differ from the AI's, D-0028).
+            $carry = array_intersect_key($ruling->inputs ?? [], array_flip(['direction', 'manual']));
+            $correction = $this->recordRuling($aiTrace, $user, $verdict, $reason, $final, ['corrects_trace_id' => $ruling->id] + $carry);
 
             foreach (GraphEdge::query()->active()->where('decision_trace_id', $ruling->id)->get() as $edge) {
                 $this->edges->retract($edge, $correction);
@@ -111,6 +114,150 @@ class ReviewService
 
             return $correction;
         });
+    }
+
+    /**
+     * A human links two know-hows from the know-how page (D-0028): a relation the AI missed.
+     *
+     * - The AI judged the pair and let it go (skipped, e.g. "none"): recorded as a ruling on that
+     *   decision (review.edit), so it is listed and correctable on /review like any ruling.
+     * - The AI never judged the pair (or applied another relation): recorded as review.add_link.
+     * Both are precedents for later AI decisions.
+     *
+     * @param  bool  $fromSubject  true: $subject → $target, false: $target → $subject (ignored when undirected)
+     */
+    public function addLink(Knowhow $subject, Knowhow $target, string $relation, bool $fromSubject, string $reason, User $user): DecisionTrace
+    {
+        $reason = trim($reason);
+
+        if ($subject->is($target)) {
+            throw new DomainException('同じノウハウどうしは結べません。');
+        }
+        if ($subject->status !== 'active' || $target->status !== 'active') {
+            throw new DomainException('統合・却下されたノウハウには関係を追加できません。');
+        }
+        if (mb_strlen($reason) < self::MIN_REASON_CHARS) {
+            throw new DomainException('理由は '.self::MIN_REASON_CHARS.' 字以上で入力してください。');
+        }
+        if ($relation === 'duplicate_of') {
+            throw new DomainException('「重複」はここでは追加できません（統合は、AI の提案をレビュー画面で承認して行います）。');
+        }
+        if (in_array($relation, PolicyGate::NOT_FOR_KNOWHOW_PAIRS, true)) {
+            throw new DomainException("関係「{$relation}」はノウハウどうしの関係ではありません。");
+        }
+        $relation = $this->usableRelation($relation);
+
+        if ($this->activeEdgeBetween($subject, $target, $relation)) {
+            throw new DomainException('この 2 つのノウハウには、すでに同じ関係のエッジがあります。');
+        }
+
+        return DB::transaction(function () use ($subject, $target, $relation, $fromSubject, $reason, $user) {
+            $aiTrace = $this->aiTraceForPair($subject, $target);
+
+            if ($aiTrace) {
+                DecisionTrace::query()->whereKey($aiTrace->id)->lockForUpdate()->first();
+
+                if ($existing = $aiTrace->children()->where('actor_type', 'human')->latest('id')->first()) {
+                    throw new DomainException("この組には裁定 #{$existing->id} があります。レビュー画面の「裁定済み」から修正してください。");
+                }
+                if ($aiTrace->outcome === 'needs_review') {
+                    throw new DomainException("この組は AI の判断 #{$aiTrace->id} がレビュー待ちです。レビュー画面で裁定してください。");
+                }
+            }
+
+            [$from, $to] = $fromSubject ? [$subject, $target] : [$target, $subject];
+
+            if ($aiTrace && $aiTrace->outcome === 'skipped') {
+                $direction = $from->is($aiTrace->subject) ? 'new_to_candidate' : 'candidate_to_new';
+                $ruling = $this->recordRuling($aiTrace, $user, 'edit', $reason, $relation, ['direction' => $direction, 'manual' => true]);
+                $this->applyEdge($aiTrace, $ruling, $relation);
+
+                return $ruling;
+            }
+
+            $pair = "「{$subject->title}」と「{$target->title}」";
+            $trace = $this->recorder->record(
+                action: 'review.add_link',
+                actorType: 'human',
+                actorId: (string) $user->id,
+                subject: $subject,
+                rationale: $reason,
+                outcome: 'applied',
+                inputs: [
+                    'relation' => $relation,
+                    'candidate_type' => 'knowhow',
+                    'candidate_id' => $target->id,
+                    'direction' => $fromSubject ? 'new_to_candidate' : 'candidate_to_new',
+                    'same_source' => $subject->source_id === $target->source_id,
+                    'pair_summary' => $pair,
+                    'related_trace_id' => $aiTrace?->id,
+                ],
+                isPrecedent: true,
+                embeddingText: "{$pair} 人間が関係を追加: {$relation}",
+            );
+
+            $this->edges->write($from, $to, $relation, $trace, 1.0);
+
+            return $trace;
+        });
+    }
+
+    /**
+     * Undo a link a human added with addLink() when the AI had never judged the pair (review.add_link).
+     * Rulings on AI decisions are corrected on /review instead. The undone link stops being a precedent.
+     */
+    public function retractManualLink(GraphEdge $edge, User $user, string $reason): DecisionTrace
+    {
+        $reason = trim($reason);
+        $added = $edge->decisionTrace;
+
+        if ($edge->status !== 'active' || $added?->action !== 'review.add_link') {
+            throw new DomainException('取り消せるのは、この画面で人間が追加した関係だけです（レビューの裁定はレビュー画面で修正します）。');
+        }
+        if (mb_strlen($reason) < self::MIN_REASON_CHARS) {
+            throw new DomainException('理由は '.self::MIN_REASON_CHARS.' 字以上で入力してください。');
+        }
+
+        return DB::transaction(function () use ($edge, $added, $user, $reason) {
+            $trace = $this->recorder->record(
+                action: 'review.retract_link',
+                actorType: 'human',
+                actorId: (string) $user->id,
+                subject: $added->subject,
+                rationale: $reason,
+                outcome: 'rejected',
+                inputs: array_intersect_key($added->inputs ?? [], array_flip(['relation', 'candidate_type', 'candidate_id', 'direction', 'pair_summary'])) + ['edge_id' => $edge->id],
+                parent: $added,
+                isPrecedent: false,
+            );
+
+            $this->edges->retract($edge, $trace);
+
+            return $trace;
+        });
+    }
+
+    /** The latest AI link decision on this pair, whichever know-how was the subject. */
+    public function aiTraceForPair(Knowhow $a, Knowhow $b): ?DecisionTrace
+    {
+        return DecisionTrace::query()
+            ->where('subject_type', 'knowhow')
+            ->where('actor_type', '!=', 'human')
+            ->whereIn('action', \App\Jobs\Ingest\LinkKnowhowsJob::LINK_ACTIONS)
+            ->where(fn ($q) => $q
+                ->where(fn ($q) => $q->where('subject_id', $a->id)->where('inputs->candidate_id', (string) $b->id))
+                ->orWhere(fn ($q) => $q->where('subject_id', $b->id)->where('inputs->candidate_id', (string) $a->id)))
+            ->latest('id')
+            ->first();
+    }
+
+    private function activeEdgeBetween(Knowhow $a, Knowhow $b, string $relation): bool
+    {
+        return GraphEdge::query()->active()->where('relation', $relation)
+            ->where(fn ($q) => $q
+                ->where(fn ($q) => $q->where('from_type', 'knowhow')->where('from_id', $a->id)->where('to_type', 'knowhow')->where('to_id', $b->id))
+                ->orWhere(fn ($q) => $q->where('from_type', 'knowhow')->where('from_id', $b->id)->where('to_type', 'knowhow')->where('to_id', $a->id)))
+            ->exists();
     }
 
     /**
@@ -167,7 +314,8 @@ class ReviewService
                 'reject' => 'rejected',
                 'edit' => 'overridden',
             },
-            inputs: [
+            // $extraInputs wins, so a ruling can carry its own direction (D-0028).
+            inputs: array_merge([
                 'relation' => $final,
                 'original_relation' => $original,
                 'candidate_type' => $inputs['candidate_type'] ?? 'knowhow',
@@ -175,7 +323,7 @@ class ReviewService
                 'direction' => $inputs['direction'] ?? 'new_to_candidate',
                 'similarity' => $inputs['similarity'] ?? null,
                 'pair_summary' => $inputs['pair_summary'] ?? null,
-            ] + $extraInputs,
+            ], $extraInputs),
             policyIds: $aiTrace->policy_ids ?? [],
             parent: $aiTrace,
             isPrecedent: true,
@@ -192,7 +340,8 @@ class ReviewService
             throw new DomainException('対象のノウハウが見つかりません。');
         }
 
-        $candidateToNew = ($aiTrace->inputs['direction'] ?? '') === 'candidate_to_new' && $relation !== 'duplicate_of';
+        $direction = $ruling->inputs['direction'] ?? $aiTrace->inputs['direction'] ?? '';
+        $candidateToNew = $direction === 'candidate_to_new' && $relation !== 'duplicate_of';
         [$from, $to] = $candidateToNew ? [$candidate, $subject] : [$subject, $candidate];
 
         $this->edges->write($from, $to, $relation, $ruling, 1.0, ['similarity' => $aiTrace->inputs['similarity'] ?? null]);

@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 class PrecedentFinder
 {
     /** Actions whose precedents are relevant to link decisions. */
-    public const LINK_ACTIONS = ['knowhow.link', 'knowhow.merge_proposal', 'review.approve', 'review.reject', 'review.edit'];
+    public const LINK_ACTIONS = ['knowhow.link', 'knowhow.merge_proposal', 'review.approve', 'review.reject', 'review.edit', 'review.add_link'];
 
     /**
      * @param  list<float>  $vector
@@ -30,6 +30,8 @@ class PrecedentFinder
                 ->whereColumn('newer.parent_trace_id', 'decision_traces.parent_trace_id')
                 ->where('newer.actor_type', 'human')
                 ->whereColumn('newer.id', '>', 'decision_traces.id'))
+            // A link a human added and later took back is no longer a precedent (D-0028).
+            ->whereDoesntHave('children', fn ($q) => $q->where('action', 'review.retract_link'))
             ->select('*')
             ->selectVectorDistance('embedding', $vector, 'distance')
             ->whereVectorSimilarTo('embedding', $vector, $minSimilarity)
@@ -49,7 +51,8 @@ class PrecedentFinder
         $verdict = match ($precedent->action) {
             'review.approve' => '承認',
             'review.reject' => '却下',
-            'review.edit' => '関係を変更して承認',
+            'review.edit' => ($precedent->inputs['manual'] ?? false) ? 'AI の見落としとして関係を追加' : '関係を変更して承認',
+            'review.add_link' => '関係を追加',
             default => $precedent->outcome,
         };
 
@@ -57,9 +60,12 @@ class PrecedentFinder
         $aiPart = $ai
             ? sprintf('AIは %s と判断(%.2f)。', $ai->inputs['relation'] ?? $ai->action, (float) $ai->confidence)
             : '';
-        $edited = $precedent->action === 'review.edit' && isset($precedent->inputs['relation'])
-            ? "人間は {$precedent->inputs['relation']} に変更。"
-            : '';
+        $edited = match (true) {
+            ! isset($precedent->inputs['relation']) => '',
+            $precedent->action === 'review.edit' => "人間は {$precedent->inputs['relation']} に変更。",
+            $precedent->action === 'review.add_link' => "人間が {$precedent->inputs['relation']} で結んだ。",
+            default => '',
+        };
         $pair = isset($precedent->inputs['pair_summary']) ? "\n対象: {$precedent->inputs['pair_summary']}" : '';
 
         return sprintf(

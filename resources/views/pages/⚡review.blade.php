@@ -302,8 +302,11 @@ new #[Title('レビュー')] class extends Component
                     <article wire:key="ruled-{{ $r->id }}" class="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="rounded px-2 py-0.5 text-xs font-medium {{ $verdictClass }}">{{ Display::outcome($r->outcome) }}</span>
-                            <span class="text-zinc-500">AI の判定: {{ $this->relationOptions[$r->inputs['original_relation'] ?? ''] ?? ($r->inputs['original_relation'] ?? '?') }}
+                            <span class="text-zinc-500">AI の判定: {{ ($r->inputs['original_relation'] ?? '') === 'none' ? '関係なし' : ($this->relationOptions[$r->inputs['original_relation'] ?? ''] ?? ($r->inputs['original_relation'] ?? '?')) }}
                                 @if ($r->outcome === 'overridden') → {{ $relationLabel }} @endif</span>
+                            @if ($r->inputs['manual'] ?? false)
+                                <span class="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-300">ノウハウ画面で追加</span>
+                            @endif
                             <span class="font-mono text-xs text-zinc-400">#{{ $r->id }} · {{ Display::datetime($r->created_at) }}</span>
                             @if ($item['history']->isNotEmpty())
                                 <span class="rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">修正 {{ $item['history']->count() }} 回</span>

@@ -45,6 +45,9 @@ class LinkKnowhowsJob implements ShouldQueue
 
     public const LINK_ACTIONS = ['knowhow.link', 'knowhow.merge_proposal', 'relation.propose'];
 
+    /** Pairs a human linked directly are settled too; the AI does not judge them (D-0028). */
+    private const SETTLED_ACTIONS = [...self::LINK_ACTIONS, 'review.add_link'];
+
     private const PRECEDENTS = 5;
 
     private const BODY_CHARS = 400; // ≈ 4k tokens for 8 candidates (§6)
@@ -140,7 +143,7 @@ class LinkKnowhowsJob implements ShouldQueue
     {
         return DecisionTrace::query()
             ->where('subject_type', 'knowhow')
-            ->whereIn('action', self::LINK_ACTIONS)
+            ->whereIn('action', self::SETTLED_ACTIONS)
             ->where(fn ($q) => $q->where('subject_id', $knowhowId)->orWhere('inputs->candidate_id', (string) $knowhowId))
             ->get(['subject_id', 'inputs'])
             ->map(fn (DecisionTrace $t) => (int) $t->subject_id === $knowhowId ? (int) ($t->inputs['candidate_id'] ?? 0) : (int) $t->subject_id)

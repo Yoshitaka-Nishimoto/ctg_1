@@ -216,6 +216,7 @@ app/
 ./vendor/bin/sail artisan queue:work --tries=3 --timeout=600   # 通常は queue サービスが常駐（D-0019）
 ./vendor/bin/sail artisan queue:restart                        # PHP を変更したらワーカーに再読み込みさせる
 ./vendor/bin/sail artisan ctg:ingest "<YouTube URL>"
+./vendor/bin/sail artisan ctg:link <source ID> | --all              # 関係付けだけを再実行（判定済みの組は飛ばす。D-0027）
 ./vendor/bin/sail npm run dev | build
 ./vendor/bin/sail test
 ./vendor/bin/sail psql

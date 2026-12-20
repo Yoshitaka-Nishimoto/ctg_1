@@ -43,10 +43,6 @@ class PolicyGate
         $dupThreshold = $this->dupReviewThreshold ?? (float) config('ctg.dup_review_threshold');
         $autoConfidence = $this->autoLinkConfidence ?? (float) config('ctg.auto_link_confidence');
 
-        if ($relation === 'none') {
-            return $this->result(self::SKIPPED, [], '関係なしと判定したため、エッジを作らない。');
-        }
-
         // A vocabulary key meant for other node types (e.g. related_to is concept ↔ concept) is
         // not a know-how link, whatever the confidence or precedents say (D-0020).
         if (in_array($relation, self::NOT_FOR_KNOWHOW_PAIRS, true)) {
@@ -54,8 +50,13 @@ class PolicyGate
         }
 
         // P-005 overrides everything else: disagreement with a human precedent always goes to a human.
+        // This includes "none": a human who linked a pair the AI let go is the precedent (D-0028).
         if ($conflictsWithPrecedent) {
             return $this->result(self::NEEDS_REVIEW, ['P-005'], '類似する人間の前例と結論が異なるため、確信度にかかわらずレビューに回す。');
+        }
+
+        if ($relation === 'none') {
+            return $this->result(self::SKIPPED, [], '関係なしと判定したため、エッジを作らない。');
         }
 
         if (str_starts_with($relation, 'other:')) {
