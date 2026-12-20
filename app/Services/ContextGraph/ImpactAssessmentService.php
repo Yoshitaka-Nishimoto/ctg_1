@@ -37,6 +37,9 @@ class ImpactAssessmentService
         if (! array_key_exists($aspect, Assessment::ASPECTS)) {
             throw new DomainException("不明な観点です: {$aspect}");
         }
+        if ($reviewTrace->actor_type === 'human' || $this->knowhowsOf($reviewTrace)->isEmpty()) {
+            throw new DomainException('予想できるのは、ノウハウどうしの関係についての AI の判断だけです。');
+        }
 
         $running = Assessment::query()->where('review_trace_id', $reviewTrace->id)
             ->where('aspect', $aspect)->where('status', 'running')

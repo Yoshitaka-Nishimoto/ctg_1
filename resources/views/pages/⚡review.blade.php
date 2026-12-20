@@ -75,19 +75,26 @@ new #[Title('レビュー')] class extends Component
         try {
             app(ImpactAssessmentService::class)->request(DecisionTrace::findOrFail($traceId), $aspect, auth()->user());
         } catch (DomainException $e) {
-            $this->addError("reasons.{$traceId}", $e->getMessage());
+            $this->addError("assess.{$traceId}", $e->getMessage());
 
             return;
         }
 
+        $this->resetErrorBag("assess.{$traceId}");
         unset($this->assessments);
     }
 
-    /** Latest estimate per pending trace and aspect, with the video segments they cite. */
+    /**
+     * Latest estimate per AI decision and aspect (pending items and the AI decisions behind
+     * rulings, so estimates stay visible when correcting a ruling), with the segments they cite.
+     */
     #[Computed]
     public function assessments()
     {
-        $latest = app(ImpactAssessmentService::class)->latestFor($this->pending->pluck('trace.id'));
+        $traceIds = $this->pending->pluck('trace.id')
+            ->merge($this->ruled->pluck('ruling.parent_trace_id'))
+            ->filter()->unique()->values();
+        $latest = app(ImpactAssessmentService::class)->latestFor($traceIds);
 
         $segmentIds = $latest->flatten()->flatMap(fn (Assessment $a) => collect($a->items)->pluck('segment_id'))->filter()->unique();
 
@@ -242,23 +249,7 @@ new #[Title('レビュー')] class extends Component
             @endif
 
             <div class="mt-4 space-y-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-                @php $estimates = $this->assessments['latest']->get($t->id, collect()); @endphp
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-medium">裁定の材料:</span>
-                    @foreach (Assessment::ASPECTS as $aspect => $aspectLabel)
-                        @php $current = $estimates->get($aspect); @endphp
-                        <button type="button" wire:click="assess({{ $t->id }}, '{{ $aspect }}')"
-                                @disabled($current?->status === 'running')
-                                class="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm text-sky-900 hover:bg-sky-100 disabled:cursor-wait disabled:opacity-60 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
-                            @if ($current?->status === 'running') {{ $aspectLabel }}を予想中… @elseif ($current) {{ $aspectLabel }}を再予想 @else {{ $aspectLabel }}予想 @endif
-                        </button>
-                    @endforeach
-                    <span class="text-xs text-zinc-500">動画の根拠を優先し、ない数値は{{ config('ctg.assessment.web_search') ? ' Web 検索の一般的な目安' : '推定' }}で補います（1 回 30 秒前後）</span>
-                </div>
-
-                @foreach ($estimates as $a)
-                    @include('partials.assessment', ['a' => $a, 'segments' => $this->assessments['segments']])
-                @endforeach
+                @include('partials.assessment-panel', ['traceId' => $t->id, 'assessments' => $this->assessments])
 
                 <textarea wire:model="reasons.{{ $t->id }}" rows="2" placeholder="裁定の理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上。次回の AI 判断に前例として使われます）"
                           class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
@@ -320,6 +311,12 @@ new #[Title('レビュー')] class extends Component
                             @if ($item['candidate'])<a href="{{ route('knowhows.show', $item['candidate']) }}" wire:navigate class="hover:underline">{{ $item['candidate']->title }}</a>@endif
                         </p>
                         <p class="mt-1 whitespace-pre-line text-zinc-600 dark:text-zinc-400">理由: {{ $r->rationale }}</p>
+
+                        @if ($r->parent_trace_id && $item['subject'] && $item['candidate'])
+                            <div class="mt-3 space-y-2">
+                                @include('partials.assessment-panel', ['traceId' => $r->parent_trace_id, 'assessments' => $this->assessments])
+                            </div>
+                        @endif
 
                         @if ($item['history']->isNotEmpty())
                             <details class="mt-2 text-xs text-zinc-500">
