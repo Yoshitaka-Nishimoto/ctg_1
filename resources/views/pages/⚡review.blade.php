@@ -65,7 +65,7 @@ new #[Title('レビュー')] class extends Component
     public function relationOptions()
     {
         return RelationType::query()->whereIn('status', ['core', 'accepted'])
-            ->whereNotIn('key', ['extracted_from', 'summarized_as', 'mentions', 'related_to'])
+            ->whereNotIn('key', \App\Services\ContextGraph\PolicyGate::NOT_FOR_KNOWHOW_PAIRS)
             ->orderBy('key')->pluck('label_ja', 'key');
     }
 

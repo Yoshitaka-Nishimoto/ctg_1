@@ -17,6 +17,15 @@ class PolicyGate
     /** P-004: relations that may be applied automatically above auto_link_confidence. */
     public const AUTO_RELATIONS = ['supports', 'extends', 'prerequisite_of', 'example_of'];
 
+    /**
+     * Core relations that make sense between two know-hows (D-0020). Accepted (human-adopted)
+     * relations are also allowed, since they were proposed from know-how pairs.
+     */
+    public const KNOWHOW_PAIR_RELATIONS = ['supports', 'extends', 'prerequisite_of', 'contradicts', 'duplicate_of'];
+
+    /** Core relations whose endpoints are not two know-hows (contextGraph.md §3.2). */
+    public const NOT_FOR_KNOWHOW_PAIRS = ['extracted_from', 'summarized_as', 'mentions', 'related_to', 'example_of'];
+
     public function __construct(
         private readonly ?float $dupReviewThreshold = null,
         private readonly ?float $autoLinkConfidence = null,
@@ -36,6 +45,12 @@ class PolicyGate
 
         if ($relation === 'none') {
             return $this->result(self::SKIPPED, [], '関係なしと判定したため、エッジを作らない。');
+        }
+
+        // A vocabulary key meant for other node types (e.g. related_to is concept ↔ concept) is
+        // not a know-how link, whatever the confidence or precedents say (D-0020).
+        if (in_array($relation, self::NOT_FOR_KNOWHOW_PAIRS, true)) {
+            return $this->result(self::SKIPPED, [], "関係 [{$relation}] はノウハウどうしの関係ではないため、エッジを作らず見送る（D-0020）。");
         }
 
         // P-005 overrides everything else: disagreement with a human precedent always goes to a human.

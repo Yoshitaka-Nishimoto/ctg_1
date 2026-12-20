@@ -573,3 +573,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: Livewire コンポーネントに裁定ロジックを直接書く案（テストしにくい）。語彙の判断も前例にする案（関係付けのプロンプトに無関係な前例が入る）。typography プラグインの導入。
 - 影響: compose.yaml、bootstrap/app.php、routes/web.php、resources/views/{layouts,components,pages}、resources/css/app.css、app/Services/ContextGraph/{ReviewService,RelationVocabulary,AskService}.php、app/Support/Display.php。resources/views/home.blade.php は削除（`pages::home` に置き換え）。
 - 前例参照: D-0013（Livewire 4）、D-0015（認証）、D-0018
+
+### D-0020: ノウハウ間の関係判定で AI に渡す語彙を、ノウハウどうしの関係に絞る（prompt_version v2）
+- 日付 / 判断者: 2026-12-20 / human（agent の提案を採用）
+- 文脈: 3 本目の動画（`cTfuzlcrIMQ`）の取り込みで、レビュー待ち 7 件のうち 4 件が `related_to` だった。`related_to` は §3.2 で concept ↔ concept の語彙だが、KnowhowLinker に使用可能な語彙をすべて渡していたため、AI が「なんとなく関連」という弱い判定に使い、自動適用の対象外としてレビューに回っていた。人間はそのうち 2 件を「related_to は概念どうしの語彙で、ノウハウ間の関係としては弱すぎる」として却下した（前例 #47, #48）。
+- 決定:
+  1. KnowhowLinker に渡す語彙を、`supports / extends / prerequisite_of / contradicts / duplicate_of` と、人間が採用した語彙（status=accepted）だけにした（`PolicyGate::KNOWHOW_PAIR_RELATIONS`）。プロンプトに「上にないキーは使わない」「同じテーマ・なんとなく関連なら none」を明記した。
+  2. それでも AI が `extracted_from / summarized_as / mentions / related_to / example_of`（`PolicyGate::NOT_FOR_KNOWHOW_PAIRS`）を返した場合は、確信度や前例にかかわらず `skipped` として trace だけ残す（レビューに回さない）。以前は語彙外のキーと同じく `other:` 扱いになり、`relation.propose` として既存の語彙を「提案」してしまう不具合もあった。
+  3. レビュー画面の「関係を変更して承認」の選択肢も同じ定数で絞った（`example_of` も除外）。
+  4. プロンプトを変えたので `prompt_version` を v2 に上げた。
+- 却下した案: `related_to` をノウハウ間でも使える語彙にする案（「関連」はエッジとして情報が少なく、探索と質問応答のノイズになる。必要なら具体的な関係を `other:` で提案させて人間が採用する）。`related_to` を自動適用する案（同上）。
+- 影響: app/Services/ContextGraph/PolicyGate.php、app/Jobs/Ingest/LinkKnowhowsJob.php、resources/prompts/knowhow_linker.md、resources/views/pages/⚡review.blade.php、config/ctg.php（prompt_version=v2）。既存のレビュー待ちの `related_to`（#39, #43）は人間が `/review` で裁定する。
+- 前例参照: 前例 #47, #48（人間の裁定）、D-0018 の 8

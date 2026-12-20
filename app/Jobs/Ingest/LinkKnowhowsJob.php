@@ -52,7 +52,13 @@ class LinkKnowhowsJob implements ShouldQueue
 
         $this->embedMissing($source, $embedder);
 
-        $relations = RelationType::query()->whereIn('status', ['core', 'accepted'])->pluck('key')->all();
+        // Every usable key (to tell a real proposal from a known-but-misused key) and the
+        // subset that may link two know-hows, which is all the linker is shown (D-0020).
+        $allRelations = RelationType::query()->whereIn('status', ['core', 'accepted'])->pluck('key')->all();
+        $relations = RelationType::query()
+            ->where(fn ($q) => $q->whereIn('key', PolicyGate::KNOWHOW_PAIR_RELATIONS)->orWhere('status', 'accepted'))
+            ->whereIn('status', ['core', 'accepted'])
+            ->pluck('key')->all();
         $linkActions = ['knowhow.link', 'knowhow.merge_proposal', 'relation.propose'];
 
         $knowhows = Knowhow::query()
@@ -94,7 +100,7 @@ class LinkKnowhowsJob implements ShouldQueue
                     continue; // the model referred to something we did not offer
                 }
 
-                DB::transaction(fn () => $this->apply($knowhow, $candidate, $judgement, $relations, $found, $usedModel, $gate, $precedents, $recorder, $edges));
+                DB::transaction(fn () => $this->apply($knowhow, $candidate, $judgement, $allRelations, $found, $usedModel, $gate, $precedents, $recorder, $edges));
             }
         }
 
@@ -158,7 +164,7 @@ class LinkKnowhowsJob implements ShouldQueue
     }
 
     /**
-     * @param  list<string>  $relations
+     * @param  list<string>  $relations  every usable vocabulary key; misused keys are judged by PolicyGate
      * @param  Collection<int, DecisionTrace>  $found
      */
     private function apply(Knowhow $knowhow, Knowhow $candidate, array $judgement, array $relations, Collection $found, string $model, PolicyGate $gate, PrecedentFinder $precedents, DecisionRecorder $recorder, EdgeWriter $edges): void
