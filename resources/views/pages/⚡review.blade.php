@@ -69,11 +69,19 @@ new #[Title('レビュー')] class extends Component
         ]);
     }
 
+    /** @var array<int, string> reviewer's instruction for estimates, per AI trace id */
+    public array $instructions = [];
+
     /** Ask Gemini for a cost / risk / benefit estimate of a review item (D-0024). */
     public function assess(int $traceId, string $aspect): void
     {
         try {
-            app(ImpactAssessmentService::class)->request(DecisionTrace::findOrFail($traceId), $aspect, auth()->user());
+            app(ImpactAssessmentService::class)->request(
+                DecisionTrace::findOrFail($traceId),
+                $aspect,
+                auth()->user(),
+                (string) ($this->instructions[$traceId] ?? ''),
+            );
         } catch (DomainException $e) {
             $this->addError("assess.{$traceId}", $e->getMessage());
 

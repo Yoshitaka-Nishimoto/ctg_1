@@ -31,11 +31,22 @@ class ImpactAssessmentService
 
     public function __construct(private readonly DecisionRecorder $recorder) {}
 
-    /** Start an estimate on the queue; returns the running row. */
-    public function request(DecisionTrace $reviewTrace, string $aspect, ?User $user): Assessment
+    /** Max length of the reviewer's instruction. */
+    public const MAX_INSTRUCTION_CHARS = 300;
+
+    /**
+     * Start an estimate on the queue; returns the running row.
+     *
+     * @param  string|null  $instruction  the reviewer's own request, e.g. "材料費を中国地方の相場で"
+     */
+    public function request(DecisionTrace $reviewTrace, string $aspect, ?User $user, ?string $instruction = null): Assessment
     {
         if (! array_key_exists($aspect, Assessment::ASPECTS)) {
             throw new DomainException("不明な観点です: {$aspect}");
+        }
+        $instruction = trim((string) $instruction);
+        if (mb_strlen($instruction) > self::MAX_INSTRUCTION_CHARS) {
+            throw new DomainException('指示は '.self::MAX_INSTRUCTION_CHARS.' 字以内にしてください。');
         }
         if ($reviewTrace->actor_type === 'human' || $this->knowhowsOf($reviewTrace)->isEmpty()) {
             throw new DomainException('予想できるのは、ノウハウどうしの関係についての AI の判断だけです。');
@@ -51,6 +62,7 @@ class ImpactAssessmentService
         $assessment = Assessment::create([
             'review_trace_id' => $reviewTrace->id,
             'aspect' => $aspect,
+            'instruction' => $instruction !== '' ? $instruction : null,
             'status' => 'running',
             'requested_by' => $user?->id,
         ]);
@@ -73,7 +85,7 @@ class ImpactAssessmentService
 
         try {
             $response = (new ImpactAssessor($assessment->aspect, $webSearch, $maxSearches))->prompt(
-                $this->buildPrompt($reviewTrace, $knowhows, $segments),
+                $this->buildPrompt($reviewTrace, $knowhows, $segments, $assessment->instruction),
                 provider: config('ctg.text_provider'),
                 model: $model,
             );
@@ -106,6 +118,7 @@ class ImpactAssessmentService
             inputs: [
                 'assessment_id' => $assessment->id,
                 'aspect' => $assessment->aspect,
+                'instruction' => $assessment->instruction,
                 'knowhow_ids' => $knowhows->pluck('id')->all(),
                 'segment_ids' => $segments->pluck('id')->all(),
                 'web_search' => $webSearch,
@@ -156,15 +169,17 @@ class ImpactAssessmentService
         return TranscriptSegment::query()->whereKey($ids)->orderBy('source_id')->orderBy('seq')->get();
     }
 
-    private function buildPrompt(DecisionTrace $trace, Collection $knowhows, Collection $segments): string
+    private function buildPrompt(DecisionTrace $trace, Collection $knowhows, Collection $segments, ?string $instruction = null): string
     {
-        $lines = [
+        $lines = $instruction ? ['## 人間からの指示', $instruction, ''] : [];
+
+        array_push($lines,
             '## AI の判定',
             sprintf('関係: %s（確信度 %.2f）', $trace->inputs['relation'] ?? '?', (float) $trace->confidence),
             '理由: '.$trace->rationale,
             '',
             '## ノウハウ',
-        ];
+        );
 
         foreach ($knowhows as $k) {
             $lines[] = "### [K{$k->id}] {$k->title}";

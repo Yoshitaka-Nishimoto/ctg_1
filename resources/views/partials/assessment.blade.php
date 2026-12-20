@@ -24,6 +24,10 @@
         @endif
     </div>
 
+    @if ($a->instruction)
+        <p class="mt-1 text-xs text-zinc-600 dark:text-zinc-400">指示: {{ $a->instruction }}</p>
+    @endif
+
     @if ($a->status === 'failed' && $a->error)
         <p class="mt-1 text-xs text-zinc-500">{{ \Illuminate\Support\Str::limit($a->error, 200) }}</p>
     @endif

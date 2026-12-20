@@ -57,6 +57,7 @@ return [
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none
     // v4 (D-0024): impact_assessor prompt (cost / risk / benefit with web search)
-    'prompt_version' => 'v4',
+    // v5 (D-0024): the reviewer can add an instruction to an estimate
+    'prompt_version' => 'v5',
 
 ];
