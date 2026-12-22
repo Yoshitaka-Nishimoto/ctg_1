@@ -57,4 +57,13 @@ class Source extends Model
 
         return $seconds === null ? $url : $url.'&t='.(int) floor($seconds).'s';
     }
+
+    /**
+     * YouTube's "high" thumbnail (480x360), the same image video_manager shows.
+     * Built from the video ID, so no API call or stored column is needed.
+     */
+    public function thumbnailUrl(): string
+    {
+        return "https://i.ytimg.com/vi/{$this->video_id}/hqdefault.jpg";
+    }
 }

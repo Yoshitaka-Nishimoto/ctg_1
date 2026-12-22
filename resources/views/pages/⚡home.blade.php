@@ -85,6 +85,14 @@ new #[Title('取り込み')] class extends Component
         <div class="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
             @forelse ($this->sources as $source)
                 <div wire:key="source-{{ $source->id }}" class="flex items-start gap-4 p-4">
+                    {{-- Same YouTube thumbnail as video_manager (16:9 crop of hqdefault). --}}
+                    <a href="{{ $source->status === 'done' ? route('sources.show', $source) : $source->url }}"
+                       @if ($source->status === 'done') wire:navigate @else target="_blank" rel="noopener" @endif
+                       class="block w-40 shrink-0 overflow-hidden rounded-md bg-zinc-100 dark:bg-zinc-800">
+                        <img src="{{ $source->thumbnailUrl() }}" alt="「{{ $source->title ?? $source->video_id }}」のサムネイル"
+                             width="160" height="90" class="aspect-video w-full object-cover" loading="lazy">
+                    </a>
+
                     <span @class([
                         'mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
                         'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' => $source->status === 'done',
