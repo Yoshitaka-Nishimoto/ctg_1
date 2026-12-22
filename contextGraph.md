@@ -708,3 +708,19 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
   5. 判定は `ReingestPair`（D-0030 の判定をレビュー画面と共通化）、適用は `PolicyGate::decideLink` の引数 `reingestMergeable`。trace の `inputs` に `reingest` と `old_has_human_touch` を記録する。関係付けジョブは、同じ実行の中で統合されたノウハウを以後の判定から外す。
 - 却下した案: 同じ動画の重複をすべてレビューなしで統合する案（統合は取り消せない〔D-0022〕。抽出の誤りによる重複は、人間が見てプロンプトの改善につなげる価値がある）。人間の判断が付いた古い版も自動で統合する案（人間の判断が確認なしに付け替わる）。重複の承認だけ理由を省略する案（D-0030 で却下済み。人間の理由ではない記録が前例になる）。統合の向きを新しい版 → 古い版にする案（古い版は前の抽出のセグメントを根拠にしており、現在の要約と対応しない）。
 - 影響: §3.3 の action 一覧、§4.6、§5 の P-002・P-010、`PolicyGate`、`LinkKnowhowsJob`、`ReviewService::merge`（統合の理由の文面）、`ReingestPair`（新規）、レビュー画面（`reasonTemplate` が `ReingestPair` を使う）、config/ctg.php（prompt_version v8）、tests/Unit/PolicyGateTest.php、tests/Feature/ReingestAutoMergeTest.php。D-0030 は、P-010 の条件を満たさずレビューに回った再取り込みの重複にだけ適用される。
+
+### D-0032: 開発用グラフ（graphify）の初回構築の結果と、Windows 側の Claude Code から使うための調整（Phase 9）
+- 日付 / 判断者: 2026-12-22 / Claude（CLAUDE.md Phase 9 の手順に従う）
+- 文脈: Phase 9 で `/graphify .` を実行した。対象はコード 150・文書 11 ファイル（`.graphifyignore` で vendor・node_modules・storage・public/build などを除外。`.npmrc` は graphify が機密の可能性ありとして自動で除外）。結果は 1,047 ノード・2,029 エッジ・125 コミュニティ。文書の意味抽出は Claude Code のサブエージェント 1 つで行った（graphify 用の Gemini キーはシェルに設定していない）。
+- 確認した結果:
+  1. **中心ノードは設計と合っている。** 上位は `DecisionTrace`・`Source`・`Knowhow`・`DecisionRecorder`・`LinkKnowhowsJob`・`ReviewService`・`GraphEdge`。判断の痕跡（§3.3）が最も多くのコミュニティをつなぎ、ノウハウがハブ（§2.4）で、`DecisionRecorder` が唯一の書き込み口（D-0002）であることが、グラフの形にも表れている。
+  2. 設計書の中心にない上位ノード: `User`（4 位）は Fortify の認証（D-0015）とテストの `actingAs` による。`ImpactAssessmentService`（8 位）は D-0024・D-0029 で加えた予想機能による。どちらも判断ログに記録済みの拡張で、設計とのズレではない。
+  3. **文書の古い記述を 3 か所見つけて直した。** `docs/SETUP_手順書.md` の Apache の :80（D-0011 で :8080 に変更）と Anthropic・VoyageAI のキー（D-0016 で Gemini に変更）、`docs/prodact_ctg.md` の「同じ動画のノウハウは候補から除外」（D-0027 で変更）。グラフでは AMBIGUOUS のエッジとして見つかった。
+  4. 既知の制約: 文書から抽出したノード（例: 「PolicyGate」の概念）とコードのノード（`PolicyGate` クラス）は ID が異なり、つながっていない。`graphify query` や `explain` では両方が出てくるので、当面はこのままにする。
+- 決定:
+  1. `graphify claude install` を実行した。CLAUDE.md に graphify の節が追記され、`.claude/settings.json` に PreToolUse（Bash|Grep, Read|Glob）と SessionStart（compact）のフックが入った。
+  2. **フックのコマンドを、Windows 側からも動くように書き換えた。** 生成されたコマンドは WSL のパス（`/home/user/.local/bin/graphify`）を直接呼ぶ。この環境の Claude Code は Windows（VS Code 拡張・Git Bash）で動くため、そのままでは Read や Grep のたびにフックが失敗する。そこで、WSL の中では直接呼び、それ以外では `wsl.exe -d Ubuntu-26.04 --cd /home/user/ctg_1 -- graphify hook-guard ...` を経由する形にした。Git Bash は `/home/...` で始まる引数を Windows のパスに書き換えるため、`MSYS_NO_PATHCONV=1` を付けた。1 回あたり約 0.3 秒。
+  3. CLAUDE.md のルール 9（「GRAPH_REPORT.md を先に読む」）を、追記された graphify の節（「コマンドを先に使い、レポートは全体を見直すときに読む」）に合わせた。Windows 側からの実行方法も書いた。Phase 9 の手順 4 も、コード変更後は `graphify update .`（AST のみ）、文書を大きく変えたら `/graphify . --update` と書き分けた。
+  4. コミットの方針: `graph.json`・`GRAPH_REPORT.md`・`manifest.json`・`cost.json`・`.graphify_labels.json` はコミットする（次のセッションや別の環境でもグラフを使えるようにするため。graphify の追記にも、コミットした graph.json の差分が大きいのは想定内とある）。`cache/`（CLAUDE.md の規則 5）と、環境に固有の `.graphify_python`・`.graphify_root`、再生成できる `graph.html`（約 1 MB）はコミットしない。
+- 却下した案: フックを生成されたままにする案（Windows 側では毎回失敗し、グラフの案内が出ない）。フックを外す案（graphify の導入手順から外れ、グラフを先に使う案内が出なくなる）。graphify を Windows 側にも入れる案（WSL と Windows で二重管理になり、グラフの生成元も分かれる）。`graphify-out/` をすべてコミットしない案（新しいセッションが毎回グラフを作り直すことになる）。
+- 影響: `.claude/settings.json`（新規）、CLAUDE.md（ルール 9、Phase 9 の手順 4、進捗、graphify の節）、`.gitignore`、`docs/SETUP_手順書.md`、`docs/prodact_ctg.md`、`graphify-out/`。

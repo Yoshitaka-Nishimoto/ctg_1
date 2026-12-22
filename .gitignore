@@ -27,6 +27,10 @@ Homestead.yaml
 Thumbs.db
 
 graphify-out/cache/
+# Machine-specific or regenerable graphify files (D-0032)
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+graphify-out/graph.html
 storage/app/private/yt/
 .envbak
 .env.*.bak
