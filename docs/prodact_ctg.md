@@ -121,7 +121,7 @@
 - 図では `[knowhow]◀─extracted_from─[source]` と矢印が source から knowhow へ向いて見えますが、語彙の定義（§3.2）では **`from = knowhow, to = source`**（「このノウハウの抽出元はこの動画」）です。保存時の向きは語彙の定義に従ってください。
 - `mentions` は図では knowhow からだけ出ていますが、語彙上は source → concept も許されます。
 - 図に描かれていない `core` 語彙もあります: `prerequisite_of`（knowhow/concept → knowhow、前提となる）と `example_of`（knowhow → concept、具体例である）。どちらも P-004 の自動適用の対象です。
-- 図の `[knowhow]` の下から出る `└──supports / contradicts / extends / duplicate_of──[knowhow]` は「ノウハウどうしの関係」をまとめて描いたもので、相手は**別の動画**から抽出されたノウハウです（候補検索で同じ動画のノウハウは除外する、§4.5）。
+- 図の `[knowhow]` の下から出る `└──supports / contradicts / extends / duplicate_of──[knowhow]` は「ノウハウどうしの関係」をまとめて描いたもので、相手は別の動画のノウハウにも、**同じ動画**のノウハウにもなります（当初は同じ動画を候補から除外していましたが、D-0027 で同じ動画も候補に含めるよう変えました。§4.5）。
 
 ### 3.3 育つスキーマ（`relation_types`）
 

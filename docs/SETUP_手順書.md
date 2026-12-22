@@ -36,8 +36,8 @@ Web アプリ（Laravel 13 + Livewire）です。
 ### 0.4 構成図
 
 ```
-Windows 11 ブラウザ ── http://ctg1.localhost ──▶ [WSL Ubuntu 26.04]
-                                                    Apache2 :80 (reverse proxy)
+Windows 11 ブラウザ ── http://ctg1.localhost:8080 ──▶ [WSL Ubuntu 26.04]
+                                                    Apache2 :8080 (reverse proxy。:80 は既存 Sail が使用、D-0011)
                                                        │
                                                        ▼ 127.0.0.1:8081
                                       ┌──────── Docker (Laravel Sail, project: ctg_1) ────────┐
@@ -46,16 +46,16 @@ Windows 11 ブラウザ ── http://ctg1.localhost ──▶ [WSL Ubuntu 26.04
                                       │ queue worker : php artisan queue:work（任意で常駐化）  │
                                       │ pgsql        : pgvector/pgvector:pg18（ホスト 5433）   │
                                       └────────────────────────────────────────────────────────┘
-                     外部 API: Anthropic（要約・抽出・判断）／VoyageAI 等（埋め込み）
+                     外部 API: Gemini（要約・抽出・判断・埋め込み。D-0016）
 ```
 
 ### 0.5 ポート方針（既存 Sail プロジェクトとの衝突回避）
 | 用途 | ホスト側ポート |
 |---|---|
-| Apache2（WSL） | 80 |
+| Apache2（WSL） | **8080**（:80 は既存 Sail が使用。D-0011） |
 | ctg_1 アプリ（Sail） | **8081**（`APP_PORT`） |
 | ctg_1 PostgreSQL | **5433**（`FORWARD_DB_PORT`） |
-| Vite dev | 5173（他プロジェクトで使用中なら変更） |
+| Vite dev | **5174**（5173 は既存 Sail が使用） |
 
 ---
 
@@ -218,7 +218,7 @@ agent が進める Phase（詳細は `CLAUDE.md`）:
 agent が `docker/apache/ctg1.conf` を作成します。内容は概ね次のとおりです。
 
 ```apache
-<VirtualHost *:80>
+<VirtualHost *:8080>
     ServerName ctg1.localhost
     ProxyPreserveHost On
     ProxyPass        / http://127.0.0.1:8081/
@@ -233,13 +233,14 @@ agent が `docker/apache/ctg1.conf` を作成します。内容は概ね次の�
 
 ```bash
 sudo a2enmod proxy proxy_http headers
+# :80 は既存 Sail が使用しているため、/etc/apache2/ports.conf を Listen 8080 にし、000-default を無効化する（D-0011）
 sudo cp /home/user/ctg_1/docker/apache/ctg1.conf /etc/apache2/sites-available/ctg1.conf
 sudo a2ensite ctg1
 sudo apache2ctl configtest
 sudo systemctl reload apache2 || sudo service apache2 reload
 ```
 
-Windows のブラウザで `http://ctg1.localhost` を開きます。Chrome / Edge は `*.localhost` を自動でループバックに解決します。開けない場合は、管理者権限のメモ帳で `C:\Windows\System32\drivers\etc\hosts` に次を追記してください。
+Windows のブラウザで `http://ctg1.localhost:8080` を開きます。Chrome / Edge は `*.localhost` を自動でループバックに解決します。開けない場合は、管理者権限のメモ帳で `C:\Windows\System32\drivers\etc\hosts` に次を追記してください。
 
 ```
 127.0.0.1  ctg1.localhost
@@ -250,12 +251,11 @@ Windows のブラウザで `http://ctg1.localhost` を開きます。Chrome / Ed
 **キーはチャットに貼らず**、エディタで `/home/user/ctg_1/.env` に直接書きます。
 
 ```ini
-ANTHROPIC_API_KEY=sk-ant-...        # 要約・ノウハウ抽出・関係判定（必須）
-VOYAGEAI_API_KEY=...                # 埋め込み（推奨。OpenAI/Gemini/Ollama でも可）
-# OPENAI_API_KEY=...                # 埋め込みを OpenAI にする場合、または字幕なし動画の音声文字起こしを使う場合
+GEMINI_API_KEY=...                  # 要約・ノウハウ抽出・関係判定・埋め込み（必須。D-0016）
+# OPENAI_API_KEY=...                # 字幕なし動画の音声文字起こしを使う場合のみ（CTG_ASR_FALLBACK、未実装）
 ```
 
-> Anthropic は埋め込み API を提供していないため、埋め込みは別プロバイダを使います。選択肢と次元数は `contextGraph.md` の「埋め込み設定」を参照してください。次元数は **最初のマイグレーション前に決めて** ください（後から変えると全件再計算です）。
+> アプリの AI はすべて Gemini です。Claude は Claude Code（開発）専用で、アプリからは呼びません（D-0016）。埋め込みのモデルと次元数は `contextGraph.md` §8 を参照してください。次元数は **最初のマイグレーション前に決めて** ください（後から変えると全件再計算です）。
 
 記入したら agent に「キーを入れました」と伝えます。
 
@@ -272,7 +272,7 @@ cd /home/user/ctg_1
 
 ## 6. 動作確認【人間】
 
-1. `http://ctg1.localhost` を開く。
+1. `http://ctg1.localhost:8080` を開く。
 2. YouTube の URL（例: `https://www.youtube.com/watch?v=SVUymPVBvfo`）を入力して「取り込む」。
 3. ステータスが `queued → fetching → segmenting → summarizing → linking → done` と進む。
 4. 動画詳細ページで、日本語要約・ノウハウ一覧（タイムスタンプ付きリンク）・関連ノウハウ（エッジ）が表示される。
@@ -318,9 +318,9 @@ cd /home/user/ctg_1
 | `sail up` でポート競合 | `.env` の `APP_PORT` / `FORWARD_DB_PORT` / `VITE_PORT` を変更 |
 | `CREATE EXTENSION vector` が失敗 | `compose.yaml` の pgsql イメージが `pgvector/pgvector:pg18` になっているか確認。変更後は `sail down -v` でボリュームを作り直す（**DB データは消えます**） |
 | 字幕が取れない | コンテナ内で `yt-dlp --version` を確認し、最新版に更新する。YouTube 側の仕様変更で JS ランタイム（deno）が必要になっている場合がある。字幕自体がない動画は音声文字起こし（任意機能）で対応 |
-| `http://ctg1.localhost` が 502 | `sail ps` で laravel.test が起動しているか、`curl -I http://127.0.0.1:8081` が応答するかを確認 |
+| `http://ctg1.localhost:8080` が 502 | `sail ps` で laravel.test が起動しているか、`curl -I http://127.0.0.1:8081` が応答するかを確認 |
 | ページは出るが CSS/JS が無い | `sail npm run build`、または `sail npm run dev` を起動 |
-| URL がすべて `http://localhost:8081` になる | `.env` の `APP_URL=http://ctg1.localhost` と、`bootstrap/app.php` の trustProxies 設定を確認 |
+| URL がすべて `http://localhost:8081` になる | `.env` の `APP_URL=http://ctg1.localhost:8080` と、`bootstrap/app.php` の trustProxies 設定を確認 |
 | graphify: command not found | `pipx ensurepath` の後にシェルを開き直す |
 | キューが進まない | queue:work が動いているか、`storage/logs/laravel.log` と `failed_jobs` テーブルを確認 |
 
