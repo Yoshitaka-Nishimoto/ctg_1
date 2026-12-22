@@ -15,6 +15,8 @@ use App\Services\ContextGraph\EdgeWriter;
 use App\Services\ContextGraph\Embedder;
 use App\Services\ContextGraph\PolicyGate;
 use App\Services\ContextGraph\PrecedentFinder;
+use App\Services\ContextGraph\ReingestPair;
+use App\Services\ContextGraph\ReviewService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -31,7 +33,8 @@ use Illuminate\Support\Str;
  *     same video (active only); pairs judged before, in either direction, are left out
  *  2. similar human precedents
  *  3. KnowhowLinker judges every candidate
- *  4. PolicyGate decides applied / needs_review / skipped (P-002 – P-005)
+ *  4. PolicyGate decides applied / needs_review / skipped (P-002 – P-005, P-010)
+ *     a re-ingest duplicate it applies is merged old → new right away (D-0031)
  *  5. one decision trace per judgement; edges only for "applied"
  */
 class LinkKnowhowsJob implements ShouldQueue
@@ -54,7 +57,7 @@ class LinkKnowhowsJob implements ShouldQueue
 
     public function __construct(public Source $source) {}
 
-    public function handle(Embedder $embedder, PrecedentFinder $precedents, PolicyGate $gate, DecisionRecorder $recorder, EdgeWriter $edges): void
+    public function handle(Embedder $embedder, PrecedentFinder $precedents, PolicyGate $gate, DecisionRecorder $recorder, EdgeWriter $edges, ReviewService $review): void
     {
         $source = $this->source;
         $this->start($source, 'linking');
@@ -77,6 +80,11 @@ class LinkKnowhowsJob implements ShouldQueue
             ->get();
 
         foreach ($knowhows as $knowhow) {
+            // An earlier judgement in this run may have merged it (P-010, D-0031).
+            if ($knowhow->fresh()?->status !== 'active') {
+                continue;
+            }
+
             // Idempotent on retry and on re-runs (ctg:link): each pair is judged once,
             // whichever side was the subject. Same-video pairs are thus judged only once too.
             $judged = self::judgedPartnerIds($knowhow->id);
@@ -103,7 +111,12 @@ class LinkKnowhowsJob implements ShouldQueue
                     continue; // the model referred to something we did not offer
                 }
 
-                DB::transaction(fn () => $this->apply($knowhow, $candidate, $judgement, $allRelations, $found, $usedModel, $gate, $precedents, $recorder, $edges));
+                // Either side may have been merged by an earlier judgement of this prompt (P-010).
+                if ($knowhow->fresh()?->status !== 'active' || $candidate->fresh()?->status !== 'active') {
+                    continue;
+                }
+
+                DB::transaction(fn () => $this->apply($knowhow, $candidate, $judgement, $allRelations, $found, $usedModel, $gate, $precedents, $recorder, $edges, $review));
             }
         }
 
@@ -212,7 +225,7 @@ class LinkKnowhowsJob implements ShouldQueue
      * @param  list<string>  $relations  every usable vocabulary key; misused keys are judged by PolicyGate
      * @param  Collection<int, DecisionTrace>  $found
      */
-    private function apply(Knowhow $knowhow, Knowhow $candidate, array $judgement, array $relations, Collection $found, string $model, PolicyGate $gate, PrecedentFinder $precedents, DecisionRecorder $recorder, EdgeWriter $edges): void
+    private function apply(Knowhow $knowhow, Knowhow $candidate, array $judgement, array $relations, Collection $found, string $model, PolicyGate $gate, PrecedentFinder $precedents, DecisionRecorder $recorder, EdgeWriter $edges, ReviewService $review): void
     {
         $relation = Str::of((string) ($judgement['relation'] ?? 'none'))->trim()->lower()->toString();
 
@@ -226,7 +239,12 @@ class LinkKnowhowsJob implements ShouldQueue
         $used = $found->whereIn('id', $usedIds);
         $conflict = (bool) ($judgement['conflicts_with_precedent'] ?? false) || $precedents->contradicts($used, $relation);
 
-        $decision = $gate->decideLink($relation, $confidence, (float) $candidate->similarity, $conflict);
+        // P-010 (D-0031): a re-ingest duplicate whose old version no human has touched may merge on its own.
+        $reingest = $relation === 'duplicate_of' && ReingestPair::isReingest($knowhow, $candidate);
+        [$old, $new] = $reingest ? ReingestPair::oldAndNew($knowhow, $candidate) : [null, null];
+        $oldTouched = $reingest && ReingestPair::hasHumanTouch($old);
+
+        $decision = $gate->decideLink($relation, $confidence, (float) $candidate->similarity, $conflict, $reingest && ! $oldTouched);
 
         $action = match (true) {
             $relation === 'duplicate_of' => 'knowhow.merge_proposal',
@@ -236,6 +254,11 @@ class LinkKnowhowsJob implements ShouldQueue
 
         $direction = ($judgement['direction'] ?? 'new_to_candidate') === 'candidate_to_new' && $relation !== 'duplicate_of'
             ? 'candidate_to_new' : 'new_to_candidate';
+
+        // A re-ingest duplicate always merges the old version into the new one (D-0031).
+        if ($reingest) {
+            $direction = $old->is($knowhow) ? 'new_to_candidate' : 'candidate_to_new';
+        }
 
         $trace = $recorder->record(
             action: $action,
@@ -251,6 +274,7 @@ class LinkKnowhowsJob implements ShouldQueue
                 'direction' => $direction,
                 'similarity' => $candidate->similarity,
                 'same_source' => (bool) $candidate->same_source,
+                ...($reingest ? ['reingest' => true, 'old_has_human_touch' => $oldTouched] : []),
                 'used_precedent_ids' => $usedIds,
                 'offered_precedent_ids' => $found->pluck('id')->all(),
                 'conflicts_with_precedent' => $conflict,
@@ -269,6 +293,11 @@ class LinkKnowhowsJob implements ShouldQueue
         if ($decision['outcome'] === PolicyGate::APPLIED) {
             [$from, $to] = $direction === 'candidate_to_new' ? [$candidate, $knowhow] : [$knowhow, $candidate];
             $edges->write($from, $to, $relation, $trace, $confidence, ['similarity' => $candidate->similarity]);
+
+            // Only P-010 applies a duplicate: merge the old version into the new one, as an approved review would.
+            if ($relation === 'duplicate_of') {
+                $review->merge($from, $to, $trace);
+            }
         }
     }
 

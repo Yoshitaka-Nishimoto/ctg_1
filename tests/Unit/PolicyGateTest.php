@@ -6,7 +6,7 @@ use App\Services\ContextGraph\PolicyGate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** contextGraph.md §5: P-002 – P-005, D-0020, D-0028. */
+/** contextGraph.md §5: P-002 – P-005, P-010, D-0020, D-0028, D-0031. */
 class PolicyGateTest extends TestCase
 {
     private function gate(): PolicyGate
@@ -15,15 +15,21 @@ class PolicyGateTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string, 1: float, 2: float, 3: bool, 4: string, 5: list<string>}>
-     *                                                                                                   relation, confidence, similarity, conflicts with precedent, outcome, policy ids
+     * @return array<string, array{0: string, 1: float, 2: float, 3: bool, 4: string, 5: list<string>, 6?: bool}>
+     *                                                                                                   relation, confidence, similarity, conflicts with precedent, outcome, policy ids, re-ingest mergeable
      */
     public static function cases(): array
     {
         return [
-            // P-002: duplicate_of is never applied automatically
+            // P-002: duplicate_of is not applied automatically (outside P-010)
             'P-002 duplicate, similar enough → review' => ['duplicate_of', 0.99, 0.88, false, 'needs_review', ['P-002']],
             'P-002 duplicate, not similar enough → skipped' => ['duplicate_of', 0.99, 0.87, false, 'skipped', ['P-002']],
+            // P-010: a re-ingest duplicate merges on its own when confident (D-0031)
+            'P-010 re-ingest duplicate, confident → applied' => ['duplicate_of', 0.80, 0.88, false, 'applied', ['P-002', 'P-010'], true],
+            'P-010 re-ingest duplicate, not confident → review' => ['duplicate_of', 0.79, 0.95, false, 'needs_review', ['P-002'], true],
+            'P-010 re-ingest duplicate, not similar enough → skipped' => ['duplicate_of', 0.99, 0.87, false, 'skipped', ['P-002'], true],
+            'P-010 re-ingest duplicate that disagrees with a precedent → review' => ['duplicate_of', 0.99, 0.95, true, 'needs_review', ['P-005'], true],
+            'P-010 only for duplicates' => ['contradicts', 1.0, 0.95, false, 'needs_review', ['P-003'], true],
             // P-003: contradicts always goes to a human
             'P-003 contradicts, even at full confidence' => ['contradicts', 1.0, 0.9, false, 'needs_review', ['P-003']],
             // P-004: auto-apply at or above the threshold
@@ -44,9 +50,9 @@ class PolicyGateTest extends TestCase
     }
 
     #[DataProvider('cases')]
-    public function test_decide_link(string $relation, float $confidence, float $similarity, bool $conflict, string $outcome, array $policyIds): void
+    public function test_decide_link(string $relation, float $confidence, float $similarity, bool $conflict, string $outcome, array $policyIds, bool $reingestMergeable = false): void
     {
-        $decision = $this->gate()->decideLink($relation, $confidence, $similarity, $conflict);
+        $decision = $this->gate()->decideLink($relation, $confidence, $similarity, $conflict, $reingestMergeable);
 
         $this->assertSame($outcome, $decision['outcome']);
         $this->assertSame($policyIds, $decision['policy_ids']);

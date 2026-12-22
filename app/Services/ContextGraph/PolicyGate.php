@@ -3,7 +3,7 @@
 namespace App\Services\ContextGraph;
 
 /**
- * Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005).
+ * Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005, P-010).
  * Pure: no I/O, so every rule is unit-testable.
  */
 class PolicyGate
@@ -36,9 +36,11 @@ class PolicyGate
      * @param  float  $confidence  AI confidence for this verdict (0–1)
      * @param  float  $similarity  cosine similarity of the two know-hows (0–1)
      * @param  bool  $conflictsWithPrecedent  a similar human precedent reached a different conclusion
+     * @param  bool  $reingestMergeable  the pair is the old and new version of a re-ingested video, and
+     *                                   no human has had a hand in the old one (P-010, D-0031)
      * @return array{outcome: string, policy_ids: list<string>, reason: string}
      */
-    public function decideLink(string $relation, float $confidence, float $similarity, bool $conflictsWithPrecedent = false): array
+    public function decideLink(string $relation, float $confidence, float $similarity, bool $conflictsWithPrecedent = false, bool $reingestMergeable = false): array
     {
         $dupThreshold = $this->dupReviewThreshold ?? (float) config('ctg.dup_review_threshold');
         $autoConfidence = $this->autoLinkConfidence ?? (float) config('ctg.auto_link_confidence');
@@ -64,9 +66,17 @@ class PolicyGate
         }
 
         if ($relation === 'duplicate_of') {
-            return $similarity >= $dupThreshold
-                ? $this->result(self::NEEDS_REVIEW, ['P-002'], sprintf('重複判定は自動適用しない。類似度 %.2f ≥ %.2f のためレビューに回す。', $similarity, $dupThreshold))
-                : $this->result(self::SKIPPED, ['P-002'], sprintf('重複判定だが類似度 %.2f < %.2f のため、重複とはみなさない。', $similarity, $dupThreshold));
+            if ($similarity < $dupThreshold) {
+                return $this->result(self::SKIPPED, ['P-002'], sprintf('重複判定だが類似度 %.2f < %.2f のため、重複とはみなさない。', $similarity, $dupThreshold));
+            }
+
+            // P-010: the old and new version of a re-ingested video are merged without a human,
+            // as long as the AI is confident and no human has touched the old one.
+            if ($reingestMergeable && $confidence >= $autoConfidence) {
+                return $this->result(self::APPLIED, ['P-002', 'P-010'], sprintf('再取り込み前後の同じ動画の重複で、類似度 %.2f ≥ %.2f、確信度 %.2f ≥ %.2f、古い版に人間の判断がないため、古い版を新しい版に自動で統合する（P-010）。', $similarity, $dupThreshold, $confidence, $autoConfidence));
+            }
+
+            return $this->result(self::NEEDS_REVIEW, ['P-002'], sprintf('重複判定は自動適用しない。類似度 %.2f ≥ %.2f のためレビューに回す。', $similarity, $dupThreshold));
         }
 
         if ($relation === 'contradicts') {

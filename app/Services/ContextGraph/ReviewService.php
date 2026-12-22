@@ -353,6 +353,7 @@ class ReviewService
 
     /**
      * Merge $duplicate into $target: mark it merged and move its active edges (§4.6).
+     * $ruling is the human ruling, or the AI decision for a P-010 automatic merge (D-0031).
      */
     public function merge(Knowhow $duplicate, Knowhow $target, DecisionTrace $ruling): DecisionTrace
     {
@@ -370,7 +371,8 @@ class ReviewService
             actorType: 'system',
             actorId: self::class,
             subject: $duplicate,
-            rationale: "人間の裁定（#{$ruling->id}）により、ノウハウ #{$duplicate->id} を #{$target->id} に統合し、統合元のエッジ {$edges->count()} 本を統合先へ付け替えた。",
+            rationale: ($ruling->actor_type === 'human' ? "人間の裁定（#{$ruling->id}）" : "AI の判断（#{$ruling->id}、P-010 の自動統合）")
+                ."により、ノウハウ #{$duplicate->id} を #{$target->id} に統合し、統合元のエッジ {$edges->count()} 本を統合先へ付け替えた。",
             outcome: 'applied',
             inputs: ['duplicate_id' => $duplicate->id, 'target_id' => $target->id, 'edge_ids' => $edges->pluck('id')->all()],
             parent: $ruling,

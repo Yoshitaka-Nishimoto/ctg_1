@@ -7,6 +7,7 @@ use App\Models\RelationType;
 use App\Models\TranscriptSegment;
 use App\Services\ContextGraph\ImpactAssessmentService;
 use App\Services\ContextGraph\PrecedentFinder;
+use App\Services\ContextGraph\ReingestPair;
 use App\Services\ContextGraph\ReviewService;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
@@ -119,9 +120,6 @@ new #[Title('レビュー')] class extends Component
         return $items;
     }
 
-    /** Seconds between two know-hows' creation beyond which they came from different extractions. */
-    private const SEPARATE_EXTRACTION_SECONDS = 60;
-
     /**
      * A ready-made reason for a "duplicate" between the old and new version of the same
      * video's know-how, i.e. after a re-ingest (P-008). Null for anything else (D-0030).
@@ -133,8 +131,7 @@ new #[Title('レビュー')] class extends Component
         if (($t->inputs['relation'] ?? null) !== 'duplicate_of' || ! $subject instanceof Knowhow || ! $candidate) {
             return null;
         }
-        if ($subject->source_id !== $candidate->source_id
-            || abs($subject->created_at->diffInSeconds($candidate->created_at)) < self::SEPARATE_EXTRACTION_SECONDS) {
+        if (! ReingestPair::isReingest($subject, $candidate)) {
             return null; // other videos, or the same extraction (an extraction mistake): the reviewer writes the reason
         }
 

@@ -60,6 +60,7 @@ return [
     // v5 (D-0024): the reviewer can add an instruction to an estimate
     // v6 (D-0027): the linker also judges know-how of the same video
     // v7 (D-0029): impact_assessor_source prompt (estimates for a whole video)
-    'prompt_version' => 'v7',
+    // v8 (D-0031): P-010, a re-ingest duplicate is merged old → new without review
+    'prompt_version' => 'v8',
 
 ];
