@@ -6,7 +6,7 @@ YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で�
 
 ## 環境（事実）
 - Windows 11 → WSL2 Ubuntu 26.04。プロジェクトパス: `/home/user/ctg_1`
-- ホストにある: git, php-cli, composer, node/npm（nvm）, pipx, graphify, docker, apache2
+- ホストにある: git, php-cli, composer, node/npm（nvm）, pipx, trace-mcp（nvm の Node にグローバル）, docker, apache2
 - アプリの実行環境: **Laravel Sail（Docker）**。compose プロジェクト名は `ctg_1`
 - ポート: アプリ `APP_PORT=8081` / DB `FORWARD_DB_PORT=5433` / Vite `5174`（5173 は既存 Sail が使用） / Apache2 は WSL の `:8080` → `127.0.0.1:8081` へのリバースプロキシ（:80 は既存 Sail が使用。D-0011）。URL は `http://ctg1.localhost:8080`
 - 同じマシンに **既存の Sail プロジェクト** がある。そのコンテナ・ボリューム・ネットワークには触れないこと
@@ -16,11 +16,11 @@ YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で�
 2. Sail の導入後は、PHP / artisan / composer / npm を **`./vendor/bin/sail ...` 経由** で実行する（ホストの php は Phase 1 だけで使う）。
 3. **sudo が必要な操作は自分で実行しない。** コマンドを提示して止まり、人間に依頼する。
 4. **API キーを尋ねたり、チャットに出力したりしない。** `.env` のキー名だけを用意し、人間に「`.env` に記入してください」と依頼して止まる。`.env` を表示するときは値をマスクする。
-5. `.env`、`storage/app/private/yt/` 以下の取得データ、`graphify-out/cache/` はコミットしない。
+5. `.env`、`storage/app/private/yt/` 以下の取得データ、`.trace-mcp/` はコミットしない。
 6. **破壊的な操作**（`sail down -v`、`migrate:fresh`、ボリューム削除、`git reset --hard`、既存 Sail への操作）は、実行前に人間の確認を取る。
 7. Laravel AI SDK・Livewire・pgvector の API は**推測で書かない。** `vendor/` のソースと公式ドキュメント（laravel.com/docs/13.x/ai-sdk など）で確認してから書く。
 8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、**`contextGraph.md` §9「開発判断ログ」に追記**する（理由と却下した案を必ず書く）。
-9. コード構造を調べるときは、grep より先にグラフを使う（末尾の「graphify」節のコマンド。`graphify query` / `explain` / `def` / `callers` など）。`graphify-out/GRAPH_REPORT.md` は全体の構造を見直すときに読む。Claude Code が Windows 側で動いているときは、graphify を `wsl.exe -d Ubuntu-26.04 --cd /home/user/ctg_1 -- graphify ...` で実行する（Git Bash では `MSYS_NO_PATHCONV=1` を付ける。D-0032）。
+9. コード構造を調べるときは、grep やファイル全体の読み込みより先に trace-mcp（MCP サーバー `trace`、D-0033・D-0034）を使う。使い分けは末尾の「trace-mcp」節に従う。
 10. 小さな単位でコミットする（Conventional Commits、例: `feat(ingest): add FetchTranscriptJob`）。
 11. UI 文言・要約・ノウハウ・判断理由は日本語。コードの識別子とコメントは英語でよい。
 
@@ -37,7 +37,7 @@ cd /home/user/ctg_1
 php artisan --version
 ```
 
-- `.gitignore` に `graphify-out/cache/` と `storage/app/private/yt/` を追記する。
+- `.gitignore` に `.trace-mcp/` と `storage/app/private/yt/` を追記する。
 - Laravel が独自の `CLAUDE.md` や `AGENTS.md` を生成した場合（Boost 等）は、この CLAUDE.md を上書きさせず、必要な内容だけをこのファイル末尾の「付録」に統合する。
 
 **完了条件**: `php artisan --version` が `Laravel Framework 13.x` を表示し、`CLAUDE.md` と `contextGraph.md` が元の内容のままであること。
@@ -201,13 +201,13 @@ app/
 
 **完了条件**: `./vendor/bin/sail test` がすべて成功すること。
 
-## Phase 9: 開発用コンテキストグラフ（graphify）
-1. Claude Code で `/graphify .` を実行する（`vendor/`, `node_modules/`, `storage/`, `public/build/` は対象外にする。graphify の除外オプション、または `.graphifyignore` 等の仕組みを `graphify --help` で確認する）。
-2. 生成された `graphify-out/GRAPH_REPORT.md` を読み、中心ノード（god nodes）が `contextGraph.md` の設計と合っているかを確認する。ズレがあれば D-XXXX に記録する。
-3. `graphify claude install` を実行する（このファイルに graphify のルールが追記され、PreToolUse フックが設定される）。追記された内容がこのファイルのルールと矛盾しないかを確認する。
-4. 以後、コードを変更したら `graphify update .`（AST のみ、無料）で、文書（`contextGraph.md` など）を大きく変えたら `/graphify . --update` で更新する（D-0032）。
+## Phase 9: 開発用コード索引（trace-mcp）
+当初は graphify を使っていたが、trace-mcp に置き換えた（D-0034）。
+1. WSL で `npm install -g trace-mcp` を実行し、利用統計を止める（`~/.bashrc` の `TRACE_MCP_TELEMETRY=off` と `~/.trace/.config.json` の `"telemetry": { "usage_ping": false }`）。
+2. `trace init --yes --mcp-client claude-code --scope project --skip-hooks --skip-claude-md --skip-app` でランチャー（`~/.trace/bin/trace`）を作る。オプションなしの `--yes` は Max（tweakcc あり）になるので使わない。`.mcp.json` は、Windows 側の Claude Code から起動できるように `wsl.exe` 経由にする（D-0033）。
+3. `.traceignore` を置き、`trace add` で登録する。
 
-**完了条件**: `graphify-out/graph.json` と `GRAPH_REPORT.md` が存在し、`.gitignore` で `graphify-out/cache/` が除外されていること。
+**完了条件**: `trace list` に `ctg_1` が表示され、Claude Code で MCP サーバー `trace` のツールが応答すること。
 
 ## よく使うコマンド
 ```bash
@@ -231,21 +231,22 @@ app/
 - [x] Phase 6 取り込みパイプライン
 - [ ] Phase 7 Livewire 画面（実装済み・人間のブラウザ確認待ち）
 - [x] Phase 8 テスト
-- [x] Phase 9 graphify
+- [x] Phase 9 trace-mcp（graphify から移行。D-0034）
 
 ## 付録
-<!-- Laravel Boost や graphify が追記するルールはこの下に置く -->
+<!-- Laravel Boost などが追記するルールはこの下に置く -->
 - Laravel 13 のスケルトンが生成した `CLAUDE.md` / `AGENTS.md` は、Laravel Boost の導入を促すブートストラップ文だけだったため取り込んでいない。Boost は導入していない（D-0008）。
 - ホストの php には xml/dom 拡張が無く、`php artisan` が動かない。Sail が起動していないときに artisan / composer が必要な場合は、`laravelsail/php84-composer` コンテナで実行する（D-0005）。
 - `./vendor/bin/sail psql` は追加の引数（`-c` など）を無視する。SQL を 1 行で実行するときは `docker compose exec -T pgsql psql -U sail -d ctg_1 -c "..."` を使う。
 
-## graphify
+## trace-mcp
 
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+コード索引は `~/.trace/index/` にあり、MCP サーバー `trace` から使う（ツール名は `mcp__trace__*`）。
 
-Rules:
-- When graphify-out/graph.json exists, use the graph before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. For a precise structural lookup, run a terse `file:line` command — `graphify def NAME`, `graphify callers NAME` / `graphify callees NAME` (add `--depth 3` for callers of callers), `graphify chain FROM TO`, `graphify importers FILE`, `graphify tests NAME`, or `graphify outline FILE`; `callers` already cross-checks with rg, so do not grep again to confirm. Use `graphify query "<question>"` for a broad question about how a feature spans files. Read raw files only for the lines these commands point to. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
-- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+- シンボルを探す: `search`。ファイルの構成を見る: `get_outline`。1 つのシンボルの本文を読む: `get_symbol`。
+- 使用箇所・呼び出し関係: `find_usages` / `get_call_graph`。変更の影響範囲: `get_change_impact`。
+- 作業に必要な文脈をまとめて取る: `get_task_context` / `get_feature_context`。
+- 索引に入っているのは主に PHP・Blade などのコード。`contextGraph.md` や `docs/` などの文書、文字列そのものの検索、編集直前の確認には Read / Grep を使う。
+- `get_change_impact` のテストの対応付け（`affectedTests`、`untested`）は当てにしない。`tests/` があっても 0 件と出ることがあるため、関連テストは `tests/` を直接調べる。
+- 索引はサーバーの起動中、ファイル監視で更新される。古いと思われるときは `wsl.exe -d Ubuntu-26.04 --cd /home/user/ctg_1 -- /home/user/.trace/bin/trace index .` を実行する（Git Bash では `MSYS_NO_PATHCONV=1` を付ける）。
+- 設計判断の記録先は `contextGraph.md` §9 だけとする。trace の `remember_decision` は使わない。

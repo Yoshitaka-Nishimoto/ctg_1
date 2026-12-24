@@ -26,12 +26,9 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 
-graphify-out/cache/
-# Machine-specific or regenerable graphify files (D-0032)
-graphify-out/.graphify_python
-graphify-out/.graphify_root
-graphify-out/graph.html
 storage/app/private/yt/
 .envbak
 .env.*.bak
 .env.bak*
+# trace-mcp local state (D-0033)
+.trace-mcp/

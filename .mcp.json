@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "trace": {
+      "type": "stdio",
+      "command": "wsl.exe",
+      "args": ["-d", "Ubuntu-26.04", "--cd", "/home/user/ctg_1", "--", "/home/user/.trace/bin/trace", "serve"]
+    }
+  }
+}

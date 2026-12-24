@@ -1,6 +1,6 @@
 # ctg_1 構築手順書（Context Graph × YouTube ノウハウ蓄積システム）
 
-対象環境: Windows 11 / WSL2 Ubuntu 26.04 / Docker（Laravel Sail）/ Laravel 13 / PostgreSQL + pgvector / Livewire / Apache2（WSL 側でリバースプロキシ）/ graphify / Claude Code + VS Code
+対象環境: Windows 11 / WSL2 Ubuntu 26.04 / Docker（Laravel Sail）/ Laravel 13 / PostgreSQL + pgvector / Livewire / Apache2（WSL 側でリバースプロキシ）/ trace-mcp / Claude Code + VS Code
 
 この手順書は **人間が行う作業【人間】** と **Claude Code（agent）が行う作業【agent】** に分かれています。
 agent 側の詳細手順・完了条件はプロジェクト直下の `CLAUDE.md`、設計の中心は `contextGraph.md` にあります。
@@ -13,7 +13,7 @@ agent 側の詳細手順・完了条件はプロジェクト直下の `CLAUDE.md
 ユーザーが YouTube の URL を入力すると、システムが
 
 1. 動画のメタデータと字幕（文字起こし）を取得し
-2. Claude で日本語の要約と「ノウハウ（再利用できる知見）」を抽出し
+2. Gemini で日本語の要約と「ノウハウ（再利用できる知見）」を抽出し
 3. 埋め込みベクトル（pgvector）と **コンテキストグラフ**（ノウハウ・概念・動画の関係 + 判断の記録）として PostgreSQL に保存し
 4. 後から「意味検索」「関連ノウハウの辿り」「根拠付きの質問応答」ができる
 
@@ -31,7 +31,7 @@ Web アプリ（Laravel 13 + Livewire）です。
 | グラフ | 置き場所 | 中身 | 誰が使う |
 |---|---|---|---|
 | **プロダクトのコンテキストグラフ** | PostgreSQL（pgvector） | 動画・字幕セグメント・要約・ノウハウ・概念・関係（エッジ）・**判断の記録（decision_traces）**・人間による修正（例外/前例） | アプリの利用者と、アプリ内の AI エージェント |
-| **開発のコンテキストグラフ** | `graphify-out/`（graphify が生成）+ `contextGraph.md` の開発判断ログ | コード構造の知識グラフ + 「なぜこの設計にしたか」の記録 | Claude Code（開発 agent）と開発者 |
+| **開発のコンテキストグラフ** | `~/.trace/index/`（trace-mcp の索引。リポジトリの外）+ `contextGraph.md` の開発判断ログ | コード構造の索引 + 「なぜこの設計にしたか」の記録 | Claude Code（開発 agent）と開発者 |
 
 ### 0.4 構成図
 
@@ -123,15 +123,18 @@ nvm use --lts
 node -v && npm -v
 ```
 
-### 2.4 graphify（開発用コンテキストグラフ）
+### 2.4 trace-mcp（開発用のコード索引）
+
+2.3 で入れた nvm の Node を使います（v22 以上。sudo は不要）。
 
 ```bash
-pipx ensurepath
+echo 'export TRACE_MCP_TELEMETRY=off' >> ~/.bashrc   # 利用統計の送信を止める
 source ~/.bashrc
-pipx install graphifyy          # PyPI 名は graphifyy（y が 2 つ）。コマンド名は graphify
-graphify install                # Claude Code に /graphify スキルを登録（~/.claude/skills/graphify/）
-graphify --help
+npm install -g trace-mcp        # パッケージ名は trace-mcp。コマンド名は trace
+trace --version
 ```
+
+ここではインストールだけを行います。`trace init` をそのまま実行すると、既定で Max（第三者製の tweakcc を含む）になり、設定も WSL 側に書かれるため、Windows 側で動く Claude Code からは読まれません。プロジェクトへの登録は、Laravel の作成後に agent が行います（`CLAUDE.md` Phase 9、D-0033）。
 
 ### 2.5 Claude Code と VS Code
 
@@ -207,7 +210,7 @@ agent が進める Phase（詳細は `CLAUDE.md`）:
 | 6 | 取り込みパイプライン（キュージョブ + AI エージェント） | なし |
 | 7 | Livewire 画面 | なし |
 | 8 | テスト（AI はフェイク） | なし |
-| 9 | graphify で開発グラフを作成、`graphify claude install` | 任意で確認 |
+| 9 | trace-mcp でコード索引を作成し、`.mcp.json` に登録 | **Claude Code を開き直し、MCP サーバー `trace` を承認** |
 
 ---
 
@@ -304,7 +307,7 @@ cd /home/user/ctg_1
 ./vendor/bin/sail npm run dev    # 画面開発時（Vite）
 ./vendor/bin/sail npm run build  # 本番相当ビルド
 ./vendor/bin/sail test           # テスト
-# コード変更後の開発グラフ更新: Claude Code で「/graphify .」（キャッシュにより変更分だけ再処理）
+trace index .                    # コード索引を手動で更新（通常は trace の起動中に自動で更新される）
 ```
 
 `alias sail='./vendor/bin/sail'` を `~/.bashrc` に追加すると楽です。
@@ -321,7 +324,8 @@ cd /home/user/ctg_1
 | `http://ctg1.localhost:8080` が 502 | `sail ps` で laravel.test が起動しているか、`curl -I http://127.0.0.1:8081` が応答するかを確認 |
 | ページは出るが CSS/JS が無い | `sail npm run build`、または `sail npm run dev` を起動 |
 | URL がすべて `http://localhost:8081` になる | `.env` の `APP_URL=http://ctg1.localhost:8080` と、`bootstrap/app.php` の trustProxies 設定を確認 |
-| graphify: command not found | `pipx ensurepath` の後にシェルを開き直す |
+| trace: command not found | `source ~/.bashrc` の後に `node -v` を確認する。nvm で Node を切り替えた場合は、その Node で `npm install -g trace-mcp` をやり直す |
+| Claude Code に `trace` のツールが出ない | Claude Code を開き直して MCP サーバー `trace` を承認する。出ない場合は、WSL で `trace list` に `ctg_1` があるか、`.mcp.json` のディストリビューション名（`Ubuntu-26.04`）が合っているかを確認する |
 | キューが進まない | queue:work が動いているか、`storage/logs/laravel.log` と `failed_jobs` テーブルを確認 |
 
 ---
@@ -330,4 +334,140 @@ cd /home/user/ctg_1
 
 - YouTube の利用規約を守り、取得した字幕・要約は個人／社内のナレッジ用途に留めてください。
 - `.env`（API キー）は git にコミットしないでください（Laravel の `.gitignore` で除外済み）。
-- graphify は文書や画像の解析にモデル API を使います。コードは tree-sitter でローカル解析されます。社外秘ファイルを含むフォルダで実行する前に、対象を確認してください。
+- trace-mcp の索引は手元（`~/.trace/index/`）に作られます。`.env` などの機密ファイルや DB のダンプは `.traceignore` で対象外にしてください。検索結果として返されたコードは、Claude Code を通じてモデルに送られます。
+- trace-mcp の索引は主にコードが対象です。文書どうしの食い違いは検出しないので、設計を変えたときは `contextGraph.md` §9 と `docs/` を読み比べてください。
+## 10. graphify から trace-mcp への移行
+
+> ctg_1 では 2026-12-24 に実施済みです（D-0033、D-0034）。新しい環境では graphify を入れないので、前半の撤去は不要です。
+
+### graphify の撤去
+1. プロジェクトに追加した設定を外す（graphify claude install を実行したプロジェクトがある場合）
+
+bash
+graphify claude uninstall
+
+graphify claude install は、CLAUDE.md へのルール追記と、settings.json への PreToolUse フック追加の2つを行います。上のコマンドでその両方を外せます。ctg_1 では Phase 9 で実行していたため、このコマンドで外しました。 pypi
+
+2. Claude Code からスキルの登録を消す
+graphify install は、スキルファイルを ~/.claude/skills/graphify/ にコピーし、~/.claude/CLAUDE.md に登録します。どちらも手で消します。 pypi
+
+bash
+rm -rf ~/.claude/skills/graphify
+grep -n -i graphify ~/.claude/CLAUDE.md     # 該当する行を確認
+
+~/.claude/CLAUDE.md をエディタで開き、graphify の項目と「/graphify と入力されたら…」という行を削除します。graphify 以外の記述が何もなければ、ファイルごと消して構いません。
+
+3. 残ったフックがないか確認する
+
+bash
+grep -rn -i graphify ~/.claude/settings.json ~/.claude/settings.local.json 2>/dev/null
+grep -rn -i graphify /path/to/各プロジェクト/.claude/ 2>/dev/null
+
+何か表示されたら、そのフックの記述を削除してください。
+
+4. パッケージを削除する
+
+bash
+pipx uninstall graphifyy        # パッケージ名は y が2つ
+which graphify || echo "削除済み"
+
+pipx ではなく uv で入れた場合は uv tool uninstall graphifyy です。
+
+5. 生成されたファイルを消す（必要なら）
+
+bash
+rm -rf /path/to/各プロジェクト/graphify-out
+rm -rf ~/.graphify               # graphify clone を使った場合の置き場
+
+6. 確認する
+Claude Code を開き直し、/graphify が候補に出てこなければ完了です。
+### trace-mcp の導入
+
+1. 前提を確認する
+
+```bash
+node -v                                      # v22 以上であること
+cat /proc/sys/fs/inotify/max_user_watches    # 524288 以上なら変更不要
+```
+
+ネイティブモジュール（better-sqlite3 と @parcel/watcher）は、ctg_1 の環境ではビルド済みのものがそのまま動きました。読み込みに失敗する場合だけ `sudo apt install -y build-essential python3` を実行します。監視の上限が足りない場合だけ、次を実行します。
+
+```bash
+echo 'fs.inotify.max_user_watches=524288' | sudo tee /etc/sysctl.d/60-inotify.conf
+sudo sysctl --system
+```
+
+2. 利用統計の送信を止めてから、インストールする（nvm の Node なので sudo は不要）
+
+```bash
+echo 'export TRACE_MCP_TELEMETRY=off' >> ~/.bashrc
+source ~/.bashrc
+npm install -g trace-mcp
+trace --version
+```
+
+npm 12 では「install-scripts」の警告が出ますが、ctg_1 の環境では許可しなくても動作しました。
+
+`~/.bashrc` の設定は、Claude Code から起動されたサーバーには届かないことがあります。設定ファイルでも止めておきます。
+
+```bash
+mkdir -p ~/.trace
+[ -e ~/.trace/.config.json ] || echo '{ "telemetry": { "usage_ping": false } }' > ~/.trace/.config.json
+```
+
+すでにファイルがある場合は、`"telemetry"` の `"usage_ping"` を `false` にします。
+
+3. 除外設定を置く（書式は `.gitignore` とほぼ同じ。リポジトリに `.traceignore` があれば不要）
+
+```bash
+cd /home/user/ctg_1
+cat > .traceignore <<'EOF'
+vendor/
+node_modules/
+storage/
+public/build/
+bootstrap/cache/
+
+# Secrets and dumps
+.env
+.env.*
+.envbak
+!.env.example
+*.dump
+EOF
+```
+
+4. ランチャー（`~/.trace/bin/trace`）を作る
+
+```bash
+trace init --yes --mcp-client claude-code --scope project --skip-hooks --skip-claude-md --skip-app
+```
+
+- オプションなしの `trace init` や `trace init --yes` は使いません。既定が Max で、第三者製のパッチツール tweakcc が含まれます。
+- Standard のフックも入れません。フックは WSL の `~/.claude/` に書かれ、Windows 側で動く Claude Code からは読まれないためです。使い方の案内は `CLAUDE.md` の「trace-mcp」節で行います。
+
+5. `.mcp.json` を、Windows 側から起動できる形にする（手順 4 で書き換わった場合も、この内容に戻す）
+
+```json
+{
+  "mcpServers": {
+    "trace": {
+      "type": "stdio",
+      "command": "wsl.exe",
+      "args": ["-d", "Ubuntu-26.04", "--cd", "/home/user/ctg_1", "--", "/home/user/.trace/bin/trace", "serve"]
+    }
+  }
+}
+```
+
+6. ctg_1 を索引に登録する
+
+```bash
+cd /home/user/ctg_1
+trace add
+trace list      # ctg_1 が「DB: ok」で表示されること
+```
+
+`.trace-mcp/`（trace-mcp が作るローカルの状態）は `.gitignore` に入れておきます。
+
+7. Claude Code を開き直し、MCP サーバー `trace` を承認する

@@ -36,7 +36,7 @@
 │        すべてのエッジ ──decided_by──▶ [decision_trace] ◀──precedent_of── [decision_trace(human)]             │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────── 開発のコンテキストグラフ ────────────┐
-│ graphify-out/graph.json, GRAPH_REPORT.md（コード構造） │
+│ trace-mcp の索引 ~/.trace/index/（コード構造）         │
 │ + 本ファイル §9「開発判断ログ」（設計の Why）           │
 └──────────────────────────────────────────────────┘
 ```
@@ -724,3 +724,25 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
   4. コミットの方針: `graph.json`・`GRAPH_REPORT.md`・`manifest.json`・`cost.json`・`.graphify_labels.json` はコミットする（次のセッションや別の環境でもグラフを使えるようにするため。graphify の追記にも、コミットした graph.json の差分が大きいのは想定内とある）。`cache/`（CLAUDE.md の規則 5）と、環境に固有の `.graphify_python`・`.graphify_root`、再生成できる `graph.html`（約 1 MB）はコミットしない。
 - 却下した案: フックを生成されたままにする案（Windows 側では毎回失敗し、グラフの案内が出ない）。フックを外す案（graphify の導入手順から外れ、グラフを先に使う案内が出なくなる）。graphify を Windows 側にも入れる案（WSL と Windows で二重管理になり、グラフの生成元も分かれる）。`graphify-out/` をすべてコミットしない案（新しいセッションが毎回グラフを作り直すことになる）。
 - 影響: `.claude/settings.json`（新規）、CLAUDE.md（ルール 9、Phase 9 の手順 4、進捗、graphify の節）、`.gitignore`、`docs/SETUP_手順書.md`、`docs/prodact_ctg.md`、`graphify-out/`。
+
+### D-0033: 開発用のコード索引として trace-mcp を導入する
+- 日付 / 判断者: 2026-12-24 / human（採用）+ Claude（導入方法）
+- 文脈: 人間が「このシステムには trace-mcp が適している」と判断し、`docs/SETUP_手順書.md` §10 に沿った導入を指示した。Claude Code は Windows 側で動くため（D-0032 と同じ）、`trace init` が WSL の `~/.claude.json` と `~/.claude/settings.json` に書く設定は読み込まれない。
+- 決定:
+  1. WSL の nvm の Node に `trace-mcp` 3.48.1 をグローバルインストールした。利用統計は `~/.bashrc` の `TRACE_MCP_TELEMETRY=off` と `~/.trace/.config.json` の `usage_ping: false` の両方で止めた。
+  2. MCP サーバーはプロジェクトの `.mcp.json` に `trace` として登録し、`wsl.exe` 経由で `~/.trace/bin/trace serve` を起動する。
+  3. `.traceignore` で依存物・生成物に加えて、`.env` 系と `*.dump` を除外した（`.env.example` は残す）。索引は `~/.trace/index/` に置かれ、リポジトリには入らない。`.trace-mcp/` はコミットしない。
+  4. 手順書の「Standard」のうち、フックと `~/.claude/CLAUDE.md` への追記は入れていない。フックは WSL 側に入れても動かず、追記は CLAUDE.md の「graphify を先に使う」と矛盾するため。graphify の扱いを人間が決めてから見直す。
+- 却下した案: `trace init --yes`（Max になり、tweakcc と strict が有効になる。手順書が避けるよう指示）。グローバル設定への登録（Windows 側から読まれない）。
+- 影響: `.mcp.json`・`.traceignore`（新規）、`.gitignore`。graphify は変更していない。
+
+### D-0034: graphify を撤去し、開発用のコード索引を trace-mcp に一本化する（D-0032 を置き換え）
+- 日付 / 判断者: 2026-12-24 / human（撤去の決定）+ Claude（実施）
+- 文脈: D-0033 で trace-mcp を導入したあと、graphify と併存していた。同じ目的の案内が 2 つあると、どちらを先に使うかが矛盾する。人間が一本化を指示した。
+- 決定:
+  1. graphify の本体（pipx の `graphifyy`）、WSL の `~/.claude/skills/graphify/` と `~/.claude/CLAUDE.md`（graphify の記述だけだった）、`graphify-out/`、`.graphifyignore`、`.claude/settings.json`（graphify のフックだけだった）を削除した。
+  2. CLAUDE.md の環境・ルール 5・ルール 9・Phase 1・Phase 9・進捗・末尾の節を trace-mcp 用に書き換えた。
+  3. trace-mcp の誘導はプロジェクトの CLAUDE.md の節だけで行い、ガードフックは入れない（D-0033 の決定 4 を確定）。
+  4. 設計判断の記録先は引き続き本ファイル §9 だけとし、trace の `remember_decision` は使わない。
+- 却下した案: 併用する案（案内が矛盾し、索引を 2 つ保守することになる）。
+- 影響: 上記のファイルと §2 の図、`.gitignore`、`docs/SETUP_手順書.md`（§10 は実際に行った移行手順に合わせた）。graphify で得ていた文書からの意味抽出（D-0032 の結果 3 のような、文書の食い違いの検出）はなくなる。過去のグラフは git の履歴（707bef5）に残る。

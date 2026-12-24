@@ -1,0 +1,13 @@
+# Excluded from the trace-mcp index (same syntax as .gitignore)
+vendor/
+node_modules/
+storage/
+public/build/
+bootstrap/cache/
+
+# Secrets and dumps
+.env
+.env.*
+.envbak
+!.env.example
+*.dump
