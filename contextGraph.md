@@ -736,13 +736,3 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: `trace init --yes`（Max になり、tweakcc と strict が有効になる。手順書が避けるよう指示）。グローバル設定への登録（Windows 側から読まれない）。
 - 影響: `.mcp.json`・`.traceignore`（新規）、`.gitignore`。graphify は変更していない。
 
-### D-0034: graphify を撤去し、開発用のコード索引を trace-mcp に一本化する（D-0032 を置き換え）
-- 日付 / 判断者: 2026-12-24 / human（撤去の決定）+ Claude（実施）
-- 文脈: D-0033 で trace-mcp を導入したあと、graphify と併存していた。同じ目的の案内が 2 つあると、どちらを先に使うかが矛盾する。人間が一本化を指示した。
-- 決定:
-  1. graphify の本体（pipx の `graphifyy`）、WSL の `~/.claude/skills/graphify/` と `~/.claude/CLAUDE.md`（graphify の記述だけだった）、`graphify-out/`、`.graphifyignore`、`.claude/settings.json`（graphify のフックだけだった）を削除した。
-  2. CLAUDE.md の環境・ルール 5・ルール 9・Phase 1・Phase 9・進捗・末尾の節を trace-mcp 用に書き換えた。
-  3. trace-mcp の誘導はプロジェクトの CLAUDE.md の節だけで行い、ガードフックは入れない（D-0033 の決定 4 を確定）。
-  4. 設計判断の記録先は引き続き本ファイル §9 だけとし、trace の `remember_decision` は使わない。
-- 却下した案: 併用する案（案内が矛盾し、索引を 2 つ保守することになる）。
-- 影響: 上記のファイルと §2 の図、`.gitignore`、`docs/SETUP_手順書.md`（§10 は実際に行った移行手順に合わせた）。graphify で得ていた文書からの意味抽出（D-0032 の結果 3 のような、文書の食い違いの検出）はなくなる。過去のグラフは git の履歴（707bef5）に残る。
