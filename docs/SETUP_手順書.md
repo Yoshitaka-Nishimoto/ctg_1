@@ -1,6 +1,6 @@
 # ctg_1 構築手順書（Context Graph × YouTube ノウハウ蓄積システム）
 
-対象環境: Windows 11 / WSL2 Ubuntu 26.04 / Docker（Laravel Sail）/ Laravel 13 / PostgreSQL + pgvector / Livewire / Apache2（WSL 側でリバースプロキシ）/ trace-mcp / Claude Code + VS Code
+対象環境: Windows 11 / WSL2 Ubuntu 26.04 / Docker（Laravel Sail）/ Laravel 13 / PostgreSQL + pgvector / Livewire / Apache2（WSL 側でリバースプロキシ）/ trace-mcp / Laravel Boost / Claude Code + VS Code
 
 この手順書は **人間が行う作業【人間】** と **Claude Code（agent）が行う作業【agent】** に分かれています。
 agent 側の詳細手順・完了条件はプロジェクト直下の `CLAUDE.md`、設計の中心は `contextGraph.md` にあります。
@@ -205,7 +205,7 @@ agent が進める Phase（詳細は `CLAUDE.md`）:
 | 1 | Laravel 13 を一時ディレクトリで作成し `ctg_1` へ合流 | なし |
 | 2 | Sail（pgsql）導入、pgvector イメージへ差し替え、yt-dlp/deno 追加、起動 | なし |
 | 3 | Apache2 リバースプロキシ設定ファイルの作成 | **sudo で配置・有効化** |
-| 4 | Laravel AI SDK・Livewire 導入 | **`.env` に API キーを記入** |
+| 4 | Laravel AI SDK・Livewire・Laravel Boost 導入 | **`.env` に API キーを記入**。Claude Code を開き直し、MCP サーバー `laravel-boost` を承認 |
 | 5 | DB スキーマ（コンテキストグラフ）作成 | なし |
 | 6 | 取り込みパイプライン（キュージョブ + AI エージェント） | なし |
 | 7 | Livewire 画面 | なし |
@@ -307,6 +307,7 @@ cd /home/user/ctg_1
 ./vendor/bin/sail npm run dev    # 画面開発時（Vite）
 ./vendor/bin/sail npm run build  # 本番相当ビルド
 ./vendor/bin/sail test           # テスト
+./vendor/bin/sail artisan boost:update   # Laravel Boost のガイドラインとスキルを更新（パッケージ更新後）
 trace index .                    # コード索引を手動で更新（通常は trace の起動中に自動で更新される）
 ```
 
@@ -326,6 +327,8 @@ trace index .                    # コード索引を手動で更新（通常は
 | URL がすべて `http://localhost:8081` になる | `.env` の `APP_URL=http://ctg1.localhost:8080` と、`bootstrap/app.php` の trustProxies 設定を確認 |
 | trace: command not found | `source ~/.bashrc` の後に `node -v` を確認する。nvm で Node を切り替えた場合は、その Node で `npm install -g trace-mcp` をやり直す |
 | Claude Code に `trace` のツールが出ない | Claude Code を開き直して MCP サーバー `trace` を承認する。出ない場合は、WSL で `trace list` に `ctg_1` があるか、`.mcp.json` のディストリビューション名（`Ubuntu-26.04`）が合っているかを確認する |
+| Claude Code に `laravel-boost` のツールが出ない | `sail ps` で laravel.test が起動しているか確認する（Boost はコンテナの中で動く）。起動した後に `/mcp reconnect laravel-boost` を実行するか、Claude Code を開き直して承認する |
+| Boost の `search-docs` が「Error 400」になる | Laravel 側のサーバーの障害の可能性がある（導入時に発生）。時間をおいて試し、それまでは公式ドキュメントと `vendor/` のソースで確認する |
 | キューが進まない | queue:work が動いているか、`storage/logs/laravel.log` と `failed_jobs` テーブルを確認 |
 
 ---
@@ -334,6 +337,7 @@ trace index .                    # コード索引を手動で更新（通常は
 
 - YouTube の利用規約を守り、取得した字幕・要約は個人／社内のナレッジ用途に留めてください。
 - `.env`（API キー）は git にコミットしないでください（Laravel の `.gitignore` で除外済み）。
+- Laravel Boost の文書検索（`search-docs`）は、検索語と、使っているパッケージの名前・メジャーバージョンを Laravel のサーバーに送ります。
 - trace-mcp の索引は手元（`~/.trace/index/`）に作られます。`.env` などの機密ファイルや DB のダンプは `.traceignore` で対象外にしてください。検索結果として返されたコードは、Claude Code を通じてモデルに送られます。
 - trace-mcp の索引は主にコードが対象です。文書どうしの食い違いは検出しないので、設計を変えたときは `contextGraph.md` §9 と `docs/` を読み比べてください。
 ## 10. graphify から trace-mcp への移行
@@ -471,3 +475,60 @@ trace list      # ctg_1 が「DB: ok」で表示されること
 `.trace-mcp/`（trace-mcp が作るローカルの状態）は `.gitignore` に入れておきます。
 
 7. Claude Code を開き直し、MCP サーバー `trace` を承認する
+
+## 11. Laravel Boost の導入（trace-mcp と併用）
+
+> ctg_1 では 2026-12-24 に導入済みです（`codebase_analysis.md` の A-0003）。新しい環境では、Livewire を導入した後に行います（`CLAUDE.md` Phase 4）。
+
+| 観点 | Laravel Boost | trace-mcp |
+|---|---|---|
+| 見ているもの | 動いているアプリ（DB・ログ・ブラウザのエラー） | ソースコードの構造（依存関係・呼び出し・影響範囲） |
+| 書き方の指針 | ガイドラインとスキル（Laravel 13、Livewire、AI SDK など） | なし |
+| 動く場所 | Sail のコンテナの中 | WSL |
+
+1. インストールする
+
+```bash
+cd /home/user/ctg_1
+./vendor/bin/sail composer require laravel/boost --dev
+```
+
+リポジトリを取得した環境では `composer.json` に入っているので、`./vendor/bin/sail composer install` だけで済みます。
+
+2. `boost.json` を作る（git には含めないので、環境ごとに作る）
+
+```json
+{
+    "agents": ["claude_code"],
+    "cloud": false,
+    "guidelines": true,
+    "mcp": true,
+    "nightwatch": false,
+    "sail": true
+}
+```
+
+3. ガイドラインとスキルを生成する
+
+```bash
+./vendor/bin/sail artisan boost:install --guidelines --skills --no-interaction
+git diff CLAUDE.md      # 末尾の Boost のブロックの外側が変わっていないこと
+```
+
+> **注意:** CLAUDE.md の説明文に、Boost のブロックのタグ（`<laravel-boost-guidelines>`）をそのまま書かないでください。次に実行したとき、そこから末尾までの手書きのルールが消えます。
+
+`--mcp` は付けません。生成される設定は、Windows 側の Claude Code からは起動できないためです。
+
+4. `.mcp.json` の `mcpServers` に `laravel-boost` があることを確認する（`trace` と並べて書く）
+
+```json
+"laravel-boost": {
+  "type": "stdio",
+  "command": "wsl.exe",
+  "args": ["-d", "Ubuntu-26.04", "--cd", "/home/user/ctg_1", "--", "./vendor/bin/sail", "artisan", "boost:mcp"]
+}
+```
+
+5. `.gitignore` を確認する。除外するのは `boost.json` と `.claude/skills/` です。`CLAUDE.md` と `.mcp.json` は除外しません。
+
+6. Claude Code を開き直して `laravel-boost` を承認し、`/mcp` だけを入力して接続を確認する

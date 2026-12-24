@@ -17,9 +17,9 @@ YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で�
 3. **sudo が必要な操作は自分で実行しない。** コマンドを提示して止まり、人間に依頼する。
 4. **API キーを尋ねたり、チャットに出力したりしない。** `.env` のキー名だけを用意し、人間に「`.env` に記入してください」と依頼して止まる。`.env` を表示するときは値をマスクする。
 5. `.env`、`storage/app/private/yt/` 以下の取得データ、`.trace-mcp/` はコミットしない。
-6. **破壊的な操作**（`sail down -v`、`migrate:fresh`、ボリューム削除、`git reset --hard`、既存 Sail への操作）は、実行前に人間の確認を取る。
-7. Laravel AI SDK・Livewire・pgvector の API は**推測で書かない。** `vendor/` のソースと公式ドキュメント（laravel.com/docs/13.x/ai-sdk など）で確認してから書く。
-8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、判断ログに追記する（理由と却下した案を必ず書く）。**アプリの設計判断は `contextGraph.md` §9「開発判断ログ」（D-番号）**、**コード索引や開発ツールの判断は `codebase_analysis.md`（A-番号）** に書く。D-番号の次は **D-0036** から始める（D-0034 と D-0035 は A-0001 と A-0002 に移した欠番。再利用しない）。
+6. **破壊的な操作**（`sail down -v`、`migrate:fresh`、ボリューム削除、`git reset --hard`、既存 Sail への操作）は、実行前に人間の確認を取る。Laravel Boost のツールや `artisan tinker` で DB のデータを変える場合も同じ。
+7. Laravel AI SDK・Livewire・pgvector の API は**推測で書かない。** `vendor/` のソースと公式ドキュメント（laravel.com/docs/13.x/ai-sdk など）で確認してから書く。Boost の `search-docs` とスキル（`ai-sdk-development` など）も使ってよいが、`search-docs` が使えないときも確認を省かない。
+8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、判断ログに追記する（理由と却下した案を必ず書く）。**アプリの設計判断は `contextGraph.md` §9「開発判断ログ」（D-番号）**、**コード索引や開発ツールの判断は `codebase_analysis.md`（A-番号）** に書く。コーディング規約は `.ai/rules` に置く（記録先の一覧は `contextGraph.md` §2.1）。D-番号の次は **D-0036** から始める（D-0034 と D-0035 は A-0001 と A-0002 に移した欠番。再利用しない）。
 9. コード構造を調べるときは、grep やファイル全体の読み込みより先に trace-mcp（MCP サーバー `trace`、D-0033・A-0001）を使う。使い分けは末尾の「trace-mcp」節に従う。
 10. 小さな単位でコミットする（Conventional Commits、例: `feat(ingest): add FetchTranscriptJob`）。
 11. UI 文言・要約・ノウハウ・判断理由は日本語。コードの識別子とコメントは英語でよい。
@@ -38,7 +38,7 @@ php artisan --version
 ```
 
 - `.gitignore` に `.trace-mcp/` と `storage/app/private/yt/` を追記する。
-- Laravel が独自の `CLAUDE.md` や `AGENTS.md` を生成した場合（Boost 等）は、この CLAUDE.md を上書きさせず、必要な内容だけをこのファイル末尾の「付録」に統合する。
+- Laravel のスケルトンが独自の `CLAUDE.md` や `AGENTS.md` を生成した場合は、この CLAUDE.md を上書きさせず、必要な内容だけをこのファイル末尾の「付録」に統合する。
 
 **完了条件**: `php artisan --version` が `Laravel Framework 13.x` を表示し、`CLAUDE.md` と `contextGraph.md` が元の内容のままであること。
 
@@ -134,8 +134,16 @@ php artisan sail:publish          # docker/<php版>/Dockerfile を編集可能�
    ```
 4. Livewire のバージョンを `composer show livewire/livewire` で確認し、そのバージョンのコンポーネント規約（ファイル配置・`make:livewire` の出力形式）に従う。レイアウトは Tailwind（Laravel 既定の Vite 設定）を使う。
 5. **ここで止まり**、人間に「`.env` に `GEMINI_API_KEY` を記入し、`EMBEDDING_MODEL` と `EMBEDDING_DIMENSIONS` を決めてください（`contextGraph.md` §8）」と依頼する。Claude は Claude Code（開発）専用で、アプリからは呼ばない（D-0016）。
+6. Livewire の導入後に、Laravel Boost を開発用に導入する（A-0003。Boost は `composer.json` を見てスキルを選ぶため、この順にする）。
+   ```bash
+   ./vendor/bin/sail composer require laravel/boost --dev
+   # boost.json を docs/SETUP_手順書.md §11 の内容で作ってから実行する
+   ./vendor/bin/sail artisan boost:install --guidelines --skills --no-interaction
+   ```
+   - `--mcp` は付けない。生成される設定は WSL 用で、Windows 側の Claude Code から起動できない。`.mcp.json` に `wsl.exe` 経由の `laravel-boost` を手で書く。
+   - 実行後に `git diff CLAUDE.md` で、末尾の Boost の自動生成ブロックの外側が変わっていないことを確認する。
 
-**完了条件**: `./vendor/bin/sail artisan tinker --execute="echo count(Str::of('テスト')->toEmbeddings());"` の結果が `EMBEDDING_DIMENSIONS` と一致すること（戻り値の型が配列でなければ、SDK の実装に合わせて確認方法を調整する）。既定のテキストプロバイダ（Gemini）への短いプロンプトが応答を返すこと。
+**完了条件**: `./vendor/bin/sail artisan tinker --execute="echo count(Str::of('テスト')->toEmbeddings());"` の結果が `EMBEDDING_DIMENSIONS` と一致すること（戻り値の型が配列でなければ、SDK の実装に合わせて確認方法を調整する）。既定のテキストプロバイダ（Gemini）への短いプロンプトが応答を返すこと。Claude Code の `/mcp` で `laravel-boost` が接続済みになること。
 
 ## Phase 5: スキーマ（コンテキストグラフ）
 `contextGraph.md` §3 のとおりに作成する。
@@ -220,6 +228,7 @@ app/
 ./vendor/bin/sail npm run dev | build
 ./vendor/bin/sail test
 ./vendor/bin/sail psql
+./vendor/bin/sail artisan boost:update                         # Boost のガイドラインとスキルを更新（パッケージ更新後）
 ```
 
 ## 進捗
@@ -235,7 +244,7 @@ app/
 
 ## 付録
 <!-- Laravel Boost などが追記するルールはこの下に置く -->
-- Laravel 13 のスケルトンが生成した `CLAUDE.md` / `AGENTS.md` は、Laravel Boost の導入を促すブートストラップ文だけだったため取り込んでいない。Boost は導入していない（D-0008）。
+- Laravel 13 のスケルトンが生成した `CLAUDE.md` / `AGENTS.md` は、Laravel Boost の導入を促すブートストラップ文だけだったため取り込んでいない（D-0008）。Boost はその後 A-0003 で導入した。
 - ホストの php には xml/dom 拡張が無く、`php artisan` が動かない。Sail が起動していないときに artisan / composer が必要な場合は、`laravelsail/php84-composer` コンテナで実行する（D-0005）。
 - `./vendor/bin/sail psql` は追加の引数（`-c` など）を無視する。SQL を 1 行で実行するときは `docker compose exec -T pgsql psql -U sail -d ctg_1 -c "..."` を使う。
 
@@ -251,3 +260,219 @@ app/
 - 索引はサーバーの起動中、ファイル監視で更新される。古いと思われるときは `wsl.exe -d Ubuntu-26.04 --cd /home/user/ctg_1 -- /home/user/.trace/bin/trace index .` を実行する（Git Bash では `MSYS_NO_PATHCONV=1` を付ける）。
 - 判断の記録先は `contextGraph.md` §9 と `codebase_analysis.md` だけとする（使い分けはルール 8）。trace の `remember_decision` は使わない。
 - 頼み方の例と、`/trace:state`・`/trace:debug` の使い分けは `codebase_analysis.md` の A-0002 にある。
+
+## Laravel Boost
+
+動いているアプリ（DB・ログ・ブラウザのエラー）を見る MCP サーバー `laravel-boost` と、Laravel の書き方の指針（A-0003）。
+
+- 使い分け: 動いているアプリの状態は Boost、コードの構造と影響範囲は trace-mcp。
+  - 例: 「vector 列が実際にあるか」「直近のエラーは何か」→ `database-schema` / `database-query` / `last-error` / `read-log-entries` / `browser-logs`
+  - 例: 「`DecisionRecorder` を変えるとどこに影響するか」→ trace の `find_usages` / `get_change_impact`
+- **このファイルの末尾にある Boost のブロックは自動生成なので、手で編集しない。** `boost:install` / `boost:update` のたびに置き換わる。プロジェクトのルールはブロックの外（前）に書く。
+- **ブロックの開始タグ・終了タグの文字列を、このファイルの説明文に書かない。** Boost は最初に見つけた開始タグから終了タグまでを丸ごと置き換えるため、間にある手書きのルールが消える（A-0003）。実行後は必ず `git diff CLAUDE.md` を確認する。
+- **ブロックの内容がこのファイルの手書きのルールと食い違うときは、手書きのルールを優先する。**
+  - 「Boost のツールをファイルの読み込みより優先」は、アプリの状態の確認に当てはめる。コード構造はルール 9 に従う。
+  - 「文書は明示的に頼まれたときだけ作る」は新しい文書のこと。ルール 8 の判断ログの追記は、頼まれなくても行う。
+- `database-query` は読み取り専用（書き込みは DB 側でも拒否される）。任意の PHP を実行する Boost の Tinker ツールは既定で無効。有効にしない。
+- `search-docs` は、検索語と、使っているパッケージの名前・メジャーバージョンを Laravel のサーバーに送る。検索語に機密情報や個人情報を入れない。
+- `record-rule`（`.ai/rules` への記録）は、人間が規約として残すよう頼んだときだけ使う。`.ai/rules` はコミットする。
+- `CLAUDE.md` と `.mcp.json` は git に含める（Boost の公式ページは除外してもよいとしているが、ここでは手書きの正本）。`boost.json` と `.claude/skills/` は生成物なので除外する。
+
+===
+
+<laravel-boost-guidelines>
+=== foundation rules ===
+
+# Laravel Boost Guidelines
+
+## Foundational Context
+
+This application is a Laravel application running on PHP 8.6. Always use the APIs that match the installed major version of each package — do not assume a version.
+
+Before relying on a package's API, confirm its installed version:
+- PHP packages: run `vendor/bin/sail composer show --direct` to list direct dependencies with versions, or `vendor/bin/sail composer show <vendor/package>` for a single package.
+- JS packages: check `package.json` for the installed versions.
+
+## Skills Activation
+
+This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain — don't wait until you're stuck.
+
+## Conventions
+
+- You must follow all existing code conventions used in this application. When creating or editing a file, check sibling files for the correct structure, approach, and naming.
+- Use descriptive names for variables and methods. For example, `isRegisteredForDiscounts`, not `discount()`.
+- Check for existing components to reuse before writing a new one.
+
+## Verification Scripts
+
+- Do not create verification scripts or tinker when tests cover that functionality and prove they work. Unit and feature tests are more important.
+
+## Application Structure & Architecture
+
+- Stick to existing directory structure; don't create new base folders without approval.
+- Do not change the application's dependencies without approval.
+
+## Frontend Bundling
+
+- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `vendor/bin/sail npm run build` or ask the user to run `vendor/bin/sail npm run dev` or `vendor/bin/sail composer run dev`.
+
+## Documentation Files
+
+- You must only create documentation files if explicitly requested by the user.
+
+=== boost rules ===
+
+# Laravel Boost
+
+## Tools
+
+- Laravel Boost is an MCP server with tools designed specifically for this application. Prefer Boost tools over manual alternatives like shell commands or file reads.
+- Use `database-query` to run read-only queries against the database instead of writing raw SQL in tinker.
+- Use `database-schema` to inspect table structure before writing migrations or models.
+- Use `get-absolute-url` to resolve the correct scheme, domain, and port for project URLs. Always use this before sharing a URL with the user.
+- Use `browser-logs` to read browser logs, errors, and exceptions. Only recent logs are useful, ignore old entries.
+
+## Searching Documentation (IMPORTANT)
+
+- Use `search-docs` before changes that depend on Laravel ecosystem APIs, behavior, configuration, or version-specific syntax. Skip it for copy-only edits and other changes where package documentation is irrelevant. Reuse sufficient results already in context instead of searching again.
+- Pass a `packages` array to scope results when you know which packages are relevant.
+- Use multiple broad, topic-based queries: `['rate limiting', 'routing rate limiting', 'routing']`. Expect the most relevant results first.
+- Do not add package names to queries because package info is already shared. Use `test resource table`, not `filament 4 test resource table`.
+
+### Search Syntax
+
+1. Use words for auto-stemmed AND logic: `rate limit` matches both "rate" AND "limit".
+2. Use `"quoted phrases"` for exact position matching: `"infinite scroll"` requires adjacent words in order.
+3. Combine words and phrases for mixed queries: `middleware "rate limit"`.
+4. Use multiple queries for OR logic: `queries=["authentication", "middleware"]`.
+
+## Project Rules
+
+- This project contains committed, area-grouped rules in `.ai/rules` when that directory exists, including path-scoped framework guidelines under `.ai/rules/boost`. Before you enter plan mode or create/edit any file, you MUST first: open @.ai/rules/index.md (it maps file globs to rule files), read every rule file whose globs cover the path(s) in scope, and run `grep -rin 'keyword' .ai/rules` to catch what a path match alone misses. Do not write code until you have read and are following every matching rule. If `.ai/rules` does not exist, continue without it.
+
+## Artisan
+
+- Run Artisan commands directly via the command line (e.g., `vendor/bin/sail artisan route:list`). Use `vendor/bin/sail artisan list` to discover available commands and `vendor/bin/sail artisan [command] --help` to check parameters.
+- Inspect routes with `vendor/bin/sail artisan route:list`. Filter with: `--method=GET`, `--name=users`, `--path=api`, `--except-vendor`, `--only-vendor`.
+- Read configuration values using dot notation: `vendor/bin/sail artisan config:show app.name`, `vendor/bin/sail artisan config:show database.default`. Or read config files directly from the `config/` directory.
+
+## Tinker
+
+- Execute PHP in app context for debugging and testing code. Do not create models without user approval, prefer tests with factories instead. Prefer existing Artisan commands over custom tinker code.
+- Always use single quotes to prevent shell expansion: `vendor/bin/sail artisan tinker --execute 'Your::code();'`
+  - Double quotes for PHP strings inside: `vendor/bin/sail artisan tinker --execute 'User::where("active", true)->count();'`
+
+=== php rules ===
+
+# PHP
+
+- Always use curly braces for control structures, even for single-line bodies.
+- Use PHP 8 constructor property promotion: `public function __construct(public GitHub $github) { }`. Do not leave empty zero-parameter `__construct()` methods unless the constructor is private.
+- Use explicit return type declarations and type hints for all method parameters: `function isAccessible(User $user, ?string $path = null): bool`
+- Use TitleCase for Enum keys: `FavoritePerson`, `BestLake`, `Monthly`.
+- Prefer PHPDoc blocks over inline comments. Only add inline comments for exceptionally complex logic.
+- Use array shape type definitions in PHPDoc blocks.
+
+=== deployments rules ===
+
+# Deployment
+
+- Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
+
+=== sail rules ===
+
+# Laravel Sail
+
+- This project runs inside Laravel Sail's Docker containers. You MUST execute all commands through Sail.
+- Start services using `vendor/bin/sail up -d` and stop them with `vendor/bin/sail stop`.
+- Open the application in the browser by running `vendor/bin/sail open`.
+- Always prefix PHP, Artisan, Composer, and Node commands with `vendor/bin/sail`. Examples:
+    - Run Artisan Commands: `vendor/bin/sail artisan migrate`
+    - Install Composer packages: `vendor/bin/sail composer install`
+    - Execute Node commands: `vendor/bin/sail npm run dev`
+    - Execute PHP scripts: `vendor/bin/sail php [script]`
+- View all available Sail commands by running `vendor/bin/sail` without arguments.
+
+=== tests rules ===
+
+# Test Enforcement
+
+- Add or update tests for behavior and logic changes when a test provides meaningful regression coverage.
+- Pure copy, styling, and layout-only changes do not require new or updated tests.
+- When test coverage applies, run the affected tests and ensure they pass.
+- Test the changed behavior and its important failure modes, but do not add tests beyond them.
+- Read the `testing-best-practices` skill before writing tests.
+
+=== laravel/core rules ===
+
+# Do Things the Laravel Way
+
+- Use `vendor/bin/sail artisan make:` commands to create new files (i.e. migrations, controllers, models, etc.). You can list available Artisan commands using `vendor/bin/sail artisan list` and check their parameters with `vendor/bin/sail artisan [command] --help`.
+- If you're creating a generic PHP class, use `vendor/bin/sail artisan make:class`.
+- Pass `--no-interaction` to all Artisan commands to ensure they work without user input. You should also pass the correct `--options` to ensure correct behavior.
+
+### Model Creation
+
+- When creating new models, create useful factories and seeders for them too. Ask the user if they need any other things, using `vendor/bin/sail artisan make:model --help` to check the available options.
+
+## APIs & Eloquent Resources
+
+- For APIs, default to using Eloquent API Resources and API versioning unless existing API routes do not, then you should follow existing application convention.
+
+## URL Generation
+
+- When generating links to other pages, prefer named routes and the `route()` function.
+
+## Testing
+
+- When creating models for tests, use the factories for the models. Check if the factory has custom states that can be used before manually setting up the model.
+- Faker: Use methods such as `$this->faker->word()` or `fake()->randomDigit()`. Follow existing conventions whether to use `$this->faker` or `fake()`.
+- When creating tests, make use of `vendor/bin/sail artisan make:test [options] {name}` to create a feature test, and pass `--unit` to create a unit test. Most tests should be feature tests.
+
+=== laravel/v13 rules ===
+
+# Laravel 13
+
+- Use `search-docs` for version-specific Laravel documentation and code examples before changes that depend on Laravel APIs or behavior.
+- This project uses the streamlined Laravel 11+ structure: register middleware, exceptions, and routing in `bootstrap/app.php` and service providers in `bootstrap/providers.php`. There is no `app/Http/Kernel.php` or `app/Console/Kernel.php`, and commands in `app/Console/Commands/` auto-register.
+
+## Database
+
+- When modifying a column, the migration must include all of the attributes that were previously defined on the column. Otherwise, they will be dropped and lost.
+
+- Laravel allows limiting eagerly loaded records natively, without external packages: `$query->latest()->limit(10);`.
+
+### Models
+
+- Casts can and likely should be set in a `casts()` method on a model rather than the `$casts` property. Follow existing conventions from other models.
+
+=== livewire/core rules ===
+
+# Livewire
+
+- Livewire allows you to build dynamic, reactive interfaces in PHP without writing JavaScript.
+- You can use Alpine.js for client-side interactions instead of JavaScript frameworks.
+- Keep state server-side so the UI reflects it. Validate and authorize in actions as you would in HTTP requests.
+
+=== pint/core rules ===
+
+# Laravel Pint Code Formatter
+
+- If you have modified any PHP files, you must run `vendor/bin/sail bin pint --dirty --format agent` before finalizing changes to ensure your code matches the project's expected style.
+- Do not run `vendor/bin/sail bin pint --test --format agent`, simply run `vendor/bin/sail bin pint --format agent` to fix any formatting issues.
+
+=== phpunit/core rules ===
+
+# PHPUnit
+
+- This project uses PHPUnit. Create tests with `vendor/bin/sail artisan make:test --phpunit {name}`.
+- Do not include the test suite directory in `{name}`. Use `SomeFeatureTest`, not `Feature/SomeFeatureTest`.
+- Read the `testing-best-practices` skill for guidance on coverage, naming, structure, dependency isolation, and review.
+
+## Running Tests
+
+- Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `vendor/bin/sail artisan test --compact`.
+- Rerun a test after each change to it.
+- Run `vendor/bin/sail bin phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
+
+</laravel-boost-guidelines>

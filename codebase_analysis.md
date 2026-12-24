@@ -41,3 +41,22 @@
      - trace-mcp を更新したら試し直し、関連コードが付くようになっていれば、この決定を見直す。
 - 却下した案: 不具合の調査を `/trace:debug` から始める案（関連コードが付かず、普通に頼むのと変わらない）。すべての作業で `/trace:state` を使う案（小さな修正では記録の手間のほうが大きい）。設計判断も state に残す案（手元にしか残らず、記録先が分かれる）。
 - 影響: 本項目のみ。コードと設定の変更はない。
+
+### A-0003: Laravel Boost を trace-mcp と併用して導入する（D-0008 の「導入しない」を置き換え）
+- 日付 / 判断者: 2026-12-24 / human（採用と役割分担の方針）+ Claude（導入方法と動作確認）
+- 文脈: 人間が、Boost（動いているアプリを見る）と trace-mcp（コードの構造を見る）は機能がほとんど重ならず補い合うと判断し、併用を指示した。D-0008 では CLAUDE.md が上書きされることを心配して導入しなかったが、現在の Boost は `<laravel-boost-guidelines>` ブロックの中だけを書き換える。
+- 確認した結果（laravel/boost 2.11.2）:
+  1. CLAUDE.md の手書き部分は変わらず、末尾にブロックが追加された。テストは 92 件すべて成功した。
+  2. `database-query` は読み取り専用。`DELETE` は事前に拒否され、`SELECT nextval(...)` も DB の読み取り専用トランザクションで拒否された。任意の PHP を実行する Tinker ツールは既定で無効。
+  3. Laravel AI SDK のガイドラインは Boost 本体にはないが、`laravel/ai` にスキル `ai-sdk-development` が同梱されていて、Boost がインストールした。`laravel/fortify` のスキルも同様。
+  4. テストは PHPUnit なので、`pest-testing` ではなく `testing-best-practices` が入った。
+  5. **CLAUDE.md の説明文に開始タグの文字列を書くと、手書きのルールが消える。** 導入作業中に、説明文に書いたタグから末尾の終了タグまでが置き換わり、Phase 5 以降が消えた（コミット前に気づき、控えから復元した）。Boost が最初に見つけた開始タグから置き換えるため。CLAUDE.md にはタグの文字列を書かず、実行後に差分を確認する。
+  6. `search-docs` は、導入時点では Laravel 側のサーバーが HTTP 500 を返し、使えなかった（Boost を通さず直接送っても同じ）。
+- 決定:
+  1. 開発用の依存（`--dev`）として入れ、`boost:install --guidelines --skills` でガイドラインとスキルだけを生成する。Laravel Cloud のスキルは使わないので外す（`boost.json` の `cloud: false`）。
+  2. MCP サーバーは `.mcp.json` に `laravel-boost` として登録し、`wsl.exe` 経由で `./vendor/bin/sail artisan boost:mcp` を起動する（D-0033 と同じ理由。DB はコンテナの中にあるので Sail を通す）。
+  3. `CLAUDE.md` と `.mcp.json` は git に含める。生成物の `boost.json` と `.claude/skills/` は除外し、`boost.json` の内容は `docs/SETUP_手順書.md` §11 に書いておく。
+  4. 記録先の役割分担は `contextGraph.md` §2.1 のとおりとする。
+  5. ブロックの内容と手書きのルールが食い違うときは、手書きのルールを優先する。CLAUDE.md の「API を推測で書かない」ルールは残す。
+- 却下した案: `claude mcp add -s local ... ./vendor/bin/sail artisan boost:mcp` で登録する案（Windows 側の Claude Code から Linux のスクリプトを起動できず、設定も個人の環境にしか残らない）。`boost:install --mcp` に任せる案（同じ理由で起動できない設定になる）。CLAUDE.md を git から除外する案（手書きの正本が履歴から外れる）。Tinker ツールを有効にする案（確認なしにデータを変えられる）。
+- 影響: `composer.json`・`composer.lock`、`.mcp.json`、`.gitignore`、`CLAUDE.md`、`contextGraph.md`（§2.1、D-0008 の追記）、`docs/SETUP_手順書.md`。ローカル環境の画面には、ブラウザのエラーを `storage/logs/browser.log` に記録するスクリプトが入る（`.env` の `BOOST_BROWSER_LOGS_WATCHER=false` で止められる）。
