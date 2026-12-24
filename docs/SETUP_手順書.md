@@ -338,7 +338,7 @@ trace index .                    # コード索引を手動で更新（通常は
 - trace-mcp の索引は主にコードが対象です。文書どうしの食い違いは検出しないので、設計を変えたときは `contextGraph.md` §9 と `docs/` を読み比べてください。
 ## 10. graphify から trace-mcp への移行
 
-> ctg_1 では 2026-12-24 に実施済みです（D-0033、D-0034）。新しい環境では graphify を入れないので、前半の撤去は不要です。
+> ctg_1 では 2026-12-24 に実施済みです（`contextGraph.md` の D-0033、`codebase_analysis.md` の A-0001）。新しい環境では graphify を入れないので、前半の撤去は不要です。
 
 ### graphify の撤去
 1. プロジェクトに追加した設定を外す（graphify claude install を実行したプロジェクトがある場合）

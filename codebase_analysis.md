@@ -5,13 +5,13 @@
   1. graphify の本体（pipx の `graphifyy`）、WSL の `~/.claude/skills/graphify/` と `~/.claude/CLAUDE.md`（graphify の記述だけだった）、`graphify-out/`、`.graphifyignore`、`.claude/settings.json`（graphify のフックだけだった）を削除した。
   2. CLAUDE.md の環境・ルール 5・ルール 9・Phase 1・Phase 9・進捗・末尾の節を trace-mcp 用に書き換えた。
   3. trace-mcp の誘導はプロジェクトの CLAUDE.md の節だけで行い、ガードフックは入れない（D-0033 の決定 4 を確定）。
-  4. 設計判断の記録先は引き続き本ファイル §9 だけとし、trace の `remember_decision` は使わない。
+  4. アプリの設計判断は `contextGraph.md` §9（D-番号）、コード索引や開発ツールの判断は本ファイル（A-番号）に記録し、trace の `remember_decision` は使わない。
 - 却下した案: 併用する案（案内が矛盾し、索引を 2 つ保守することになる）。
 - 影響: 上記のファイルと §2 の図、`.gitignore`、`docs/SETUP_手順書.md`（§10 は実際に行った移行手順に合わせた）。graphify で得ていた文書からの意味抽出（D-0032 の結果 3 のような、文書の食い違いの検出）はなくなる。過去のグラフは git の履歴（707bef5）に残る。
 
 ### A-0002: trace-mcp と `/trace:state`・`/trace:debug` の使い方を決める
 - 日付 / 判断者: 2026-12-24 / human（使い方を記録する指示）+ Claude（動作確認と使い分けの案）
-- 文脈: D-0034 で trace-mcp に一本化し、Claude Code から MCP サーバー `trace` に接続できた。trace-mcp はツールのほかに、`/trace:...` で呼ぶプロンプト（定型の依頼文を Claude に送るショートカット）を提供する。3.48.1 で実際に試したところ、プロンプトによって役に立つ度合いが違ったため、使い分けを決めておく。
+- 文脈: A-0001 で trace-mcp に一本化し、Claude Code から MCP サーバー `trace` に接続できた。trace-mcp はツールのほかに、`/trace:...` で呼ぶプロンプト（定型の依頼文を Claude に送るショートカット）を提供する。3.48.1 で実際に試したところ、プロンプトによって役に立つ度合いが違ったため、使い分けを決めておく。
 - 決定:
   1. **ふだんは普通の言葉で頼む。** クラス名・メソッド名を入れる（日本語の「レビュー 承認」で検索すると 0 件だった）。
 
@@ -32,7 +32,7 @@
      - 作業 ID は省略できるが、後から呼び出せるように付ける。
      - 開始後の頼み方: 「review-filter の state を読んで続きから進めて」「before-refactor という名前でチェックポイントを保存して」「この方法は失敗と記録して、before-refactor に戻して」「state の一覧を見せて」。
      - 戻るのは作業の記録だけで、コードは戻らない。大きな変更の前には git でコミットする。
-     - 記録は `~/.trace/state.db`（手元だけ。git に入らない）に残る。作業の進み具合だけを書き、設計判断は本ファイル §9 に書く（D-0034 の決定 4）。
+     - 記録は `~/.trace/state.db`（手元だけ。git に入らない）に残る。作業の進み具合だけを書き、判断は `contextGraph.md` §9 か本ファイルに書く（A-0001 の決定 4）。
   5. **`/trace:debug` は当面使わず、普通の言葉で頼む。**
      - 書式: `/trace:debug <不具合の説明> [ルート]`
      - 例: `/trace:debug レビューで承認してもエッジが作成されない /review`

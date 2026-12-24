@@ -19,8 +19,8 @@ YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で�
 5. `.env`、`storage/app/private/yt/` 以下の取得データ、`.trace-mcp/` はコミットしない。
 6. **破壊的な操作**（`sail down -v`、`migrate:fresh`、ボリューム削除、`git reset --hard`、既存 Sail への操作）は、実行前に人間の確認を取る。
 7. Laravel AI SDK・Livewire・pgvector の API は**推測で書かない。** `vendor/` のソースと公式ドキュメント（laravel.com/docs/13.x/ai-sdk など）で確認してから書く。
-8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、**`contextGraph.md` §9「開発判断ログ」に追記**する（理由と却下した案を必ず書く）。
-9. コード構造を調べるときは、grep やファイル全体の読み込みより先に trace-mcp（MCP サーバー `trace`、D-0033・D-0034）を使う。使い分けは末尾の「trace-mcp」節に従う。
+8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、判断ログに追記する（理由と却下した案を必ず書く）。**アプリの設計判断は `contextGraph.md` §9「開発判断ログ」（D-番号）**、**コード索引や開発ツールの判断は `codebase_analysis.md`（A-番号）** に書く。
+9. コード構造を調べるときは、grep やファイル全体の読み込みより先に trace-mcp（MCP サーバー `trace`、D-0033・A-0001）を使う。使い分けは末尾の「trace-mcp」節に従う。
 10. 小さな単位でコミットする（Conventional Commits、例: `feat(ingest): add FetchTranscriptJob`）。
 11. UI 文言・要約・ノウハウ・判断理由は日本語。コードの識別子とコメントは英語でよい。
 
@@ -202,7 +202,7 @@ app/
 **完了条件**: `./vendor/bin/sail test` がすべて成功すること。
 
 ## Phase 9: 開発用コード索引（trace-mcp）
-当初は graphify を使っていたが、trace-mcp に置き換えた（D-0034）。
+当初は graphify を使っていたが、trace-mcp に置き換えた（A-0001）。
 1. WSL で `npm install -g trace-mcp` を実行し、利用統計を止める（`~/.bashrc` の `TRACE_MCP_TELEMETRY=off` と `~/.trace/.config.json` の `"telemetry": { "usage_ping": false }`）。
 2. `trace init --yes --mcp-client claude-code --scope project --skip-hooks --skip-claude-md --skip-app` でランチャー（`~/.trace/bin/trace`）を作る。オプションなしの `--yes` は Max（tweakcc あり）になるので使わない。`.mcp.json` は、Windows 側の Claude Code から起動できるように `wsl.exe` 経由にする（D-0033）。
 3. `.traceignore` を置き、`trace add` で登録する。
@@ -231,7 +231,7 @@ app/
 - [x] Phase 6 取り込みパイプライン
 - [ ] Phase 7 Livewire 画面（実装済み・人間のブラウザ確認待ち）
 - [x] Phase 8 テスト
-- [x] Phase 9 trace-mcp（graphify から移行。D-0034）
+- [x] Phase 9 trace-mcp（graphify から移行。A-0001）
 
 ## 付録
 <!-- Laravel Boost などが追記するルールはこの下に置く -->
@@ -249,4 +249,5 @@ app/
 - 索引に入っているのは主に PHP・Blade などのコード。`contextGraph.md` や `docs/` などの文書、文字列そのものの検索、編集直前の確認には Read / Grep を使う。
 - `get_change_impact` のテストの対応付け（`affectedTests`、`untested`）は当てにしない。`tests/` があっても 0 件と出ることがあるため、関連テストは `tests/` を直接調べる。
 - 索引はサーバーの起動中、ファイル監視で更新される。古いと思われるときは `wsl.exe -d Ubuntu-26.04 --cd /home/user/ctg_1 -- /home/user/.trace/bin/trace index .` を実行する（Git Bash では `MSYS_NO_PATHCONV=1` を付ける）。
-- 設計判断の記録先は `contextGraph.md` §9 だけとする。trace の `remember_decision` は使わない。
+- 判断の記録先は `contextGraph.md` §9 と `codebase_analysis.md` だけとする（使い分けはルール 8）。trace の `remember_decision` は使わない。
+- 頼み方の例と、`/trace:state`・`/trace:debug` の使い分けは `codebase_analysis.md` の A-0002 にある。
