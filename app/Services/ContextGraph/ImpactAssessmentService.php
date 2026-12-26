@@ -60,7 +60,7 @@ class ImpactAssessmentService
     {
         $instruction = $this->validate($aspect, $instruction);
         if (! $source->currentSummary()->exists()) {
-            throw new DomainException('要約がまだない動画は予想できません。');
+            throw new DomainException('要約がまだないため予想できません。');
         }
 
         return $this->start(['source_id' => $source->id], $aspect, $user, $instruction);
@@ -160,7 +160,7 @@ class ImpactAssessmentService
             actorType: 'agent',
             actorId: ImpactAssessor::class,
             subject: $source,
-            rationale: $this->rationale("動画 #{$source->id}", $assessment, $items, $result),
+            rationale: $this->rationale("{$source->kindLabel()} #{$source->id}", $assessment, $items, $result),
             outcome: 'applied',
             inputs: [
                 'assessment_id' => $assessment->id,
@@ -219,7 +219,7 @@ class ImpactAssessmentService
 
     private function rationale(string $target, Assessment $assessment, array $items, array $result): string
     {
-        return sprintf('%sの「%s」を見積もった（動画 %d 件・Web %d 件・推定 %d 件）。%s',
+        return sprintf('%sの「%s」を見積もった（出典 %d 件・Web %d 件・推定 %d 件）。%s',
             $target, $assessment->label(),
             collect($items)->where('basis', 'video')->count(),
             collect($items)->where('basis', 'web')->count(),
@@ -281,8 +281,8 @@ class ImpactAssessmentService
         $lines = $instruction ? ['## 人間からの指示', $instruction, ''] : [];
 
         array_push($lines,
-            '## 動画',
-            'タイトル: '.($source->title ?? $source->video_id),
+            '## 出典（'.$source->kindLabel().'）',
+            'タイトル: '.$source->label(),
             '一言要約: '.$summary?->tldr,
             '',
             '### 要約',
@@ -302,7 +302,7 @@ class ImpactAssessmentService
             $lines[] = '';
         }
 
-        $lines[] = '## 根拠の字幕セグメント';
+        $lines[] = '## 根拠のセグメント';
         foreach ($segments as $s) {
             $lines[] = "[S{$s->id}] ".Str::limit((string) $s->text, 1500);
         }
@@ -325,17 +325,17 @@ class ImpactAssessmentService
         foreach ($knowhows as $k) {
             $lines[] = "### [K{$k->id}] {$k->title}";
             $lines[] = (string) $k->body;
-            $lines[] = '出典動画: '.$k->source?->title;
+            $lines[] = '出典: '.$k->source?->title;
             $lines[] = '';
         }
 
-        $lines[] = '## 根拠の字幕セグメント';
+        $lines[] = '## 根拠のセグメント';
         foreach ($segments as $s) {
             $lines[] = "[S{$s->id}] ".Str::limit((string) $s->text, 2500);
         }
 
         $lines[] = '';
-        $lines[] = '## 動画の要約';
+        $lines[] = '## 出典の要約';
         foreach ($knowhows->pluck('source')->filter()->unique('id') as $source) {
             $lines[] = "### {$source->title}";
             $lines[] = Str::limit((string) $source->currentSummary?->body_md, 3000);

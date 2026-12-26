@@ -42,7 +42,7 @@ class EdgeExplanationTest extends TestCase
         $this->assertSame("要約 AI がノウハウを抽出するとき、ノウハウ「実質コストを評価する」がツール「Gemini Helium」に言及していると判定した。\nGemini Helium: Google の新モデル", EdgeExplanation::for($mentions->fresh()));
         $this->assertSame('要約 AI がノウハウを抽出するとき、ノウハウ「実質コストを評価する」を手法「並列処理」の具体例と判定した。', EdgeExplanation::for($example->fresh()));
         $this->assertSame('要約 AI がノウハウを抽出するとき、手法「並列処理」がノウハウ「別のノウハウ」の前提になると判定した。', EdgeExplanation::for($prereq->fresh()));
-        $this->assertSame('ノウハウ「実質コストを評価する」は、この動画の字幕から抽出された（根拠の時刻 2 か所）。', EdgeExplanation::for($from->fresh()));
+        $this->assertSame('ノウハウ「実質コストを評価する」は、この動画の字幕から抽出された（根拠 2 か所）。', EdgeExplanation::for($from->fresh()));
         $this->assertNull(EdgeExplanation::for($pair->fresh()));
 
         // On the video page the sentence comes first; the extraction record stays as background.

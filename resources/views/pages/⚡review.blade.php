@@ -135,7 +135,7 @@ new #[Title('レビュー')] class extends Component
             return null; // other videos, or the same extraction (an extraction mistake): the reviewer writes the reason
         }
 
-        return "再取り込み（P-008）で、同じ動画から同じ内容が再抽出されたため、「{$candidate->title}」に統合する。";
+        return "再取り込み（P-008）で、同じ出典から同じ内容が再抽出されたため、「{$candidate->title}」に統合する。";
     }
 
     /** @var array<int, string> reviewer's instruction for estimates, per AI trace id */
@@ -177,7 +177,7 @@ new #[Title('レビュー')] class extends Component
 
         return [
             'latest' => $latest,
-            'segments' => TranscriptSegment::with('source:id,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
+            'segments' => TranscriptSegment::with('source:id,kind,url,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
             'running' => $latest->flatten()->contains(fn (Assessment $a) => $a->status === 'running'),
         ];
     }
@@ -352,7 +352,7 @@ new #[Title('レビュー')] class extends Component
                 <textarea wire:model="reasons.{{ $t->id }}" rows="2" placeholder="裁定の理由（{{ ReviewService::MIN_REASON_CHARS }} 字以上。次回の AI 判断に前例として使われます）"
                           class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
                 @if ($item['template'] !== null && ($this->reasons[$t->id] ?? null) === $item['template'])
-                    <p class="text-xs text-zinc-500">再取り込み前後の同じ動画のノウハウなので、定型の理由を入れてあります。そのまま「承認」で統合できます。違う点があれば書き換えてください。</p>
+                    <p class="text-xs text-zinc-500">再取り込み前後の同じ出典のノウハウなので、定型の理由を入れてあります。そのまま「承認」で統合できます。違う点があれば書き換えてください。</p>
                 @endif
                 @error("reasons.{$t->id}") <p class="text-sm text-red-600">{{ $message }}</p> @enderror
 

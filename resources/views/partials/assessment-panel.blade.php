@@ -18,7 +18,7 @@
                 @if ($current?->status === 'running') {{ $aspectLabel }}を予想中… @elseif ($current) {{ $aspectLabel }}を再予想 @else {{ $aspectLabel }}予想 @endif
             </button>
         @endforeach
-        <span class="text-xs text-zinc-500">指示はどのボタンにも使われます。動画の根拠を優先し、ない数値は{{ config('ctg.assessment.web_search') ? ' Web 検索の一般的な目安' : '推定' }}で補います（1 回 30 秒前後）</span>
+        <span class="text-xs text-zinc-500">指示はどのボタンにも使われます。出典の根拠を優先し、ない数値は{{ config('ctg.assessment.web_search') ? ' Web 検索の一般的な目安' : '推定' }}で補います（1 回 30 秒前後）</span>
     </div>
     @error("assess.{$traceId}") <p class="text-sm text-red-600">{{ $message }}</p> @enderror
 </div>

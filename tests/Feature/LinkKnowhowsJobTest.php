@@ -81,7 +81,7 @@ class LinkKnowhowsJobTest extends TestCase
 
         // A is judged with B and C, B with C only; C has no pair left: 2 prompts, 3 judgements.
         $this->assertCount(2, $this->prompts);
-        $this->assertStringContainsString("ID {$b->id}（同じ動画", $this->prompts[0]);
+        $this->assertStringContainsString("ID {$b->id}（同じ出典", $this->prompts[0]);
 
         $traces = DecisionTrace::where('action', 'knowhow.link')->get();
         $this->assertCount(3, $traces);
@@ -118,7 +118,7 @@ class LinkKnowhowsJobTest extends TestCase
         LinkKnowhowsJob::dispatchSync($first);  // X–Y was judged from the other side
 
         $this->assertCount(1, $this->prompts);
-        $this->assertStringContainsString("ID {$x->id}（別の動画", $this->prompts[0]);
+        $this->assertStringContainsString("ID {$x->id}（別の出典", $this->prompts[0]);
     }
 
     public function test_dissimilar_know_how_of_other_videos_are_still_not_candidates(): void

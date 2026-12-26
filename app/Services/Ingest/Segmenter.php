@@ -8,7 +8,7 @@ namespace App\Services\Ingest;
  * - Target 400–700 tokens per segment; cut at a sentence end once past the minimum,
  *   force a cut at the maximum.
  * - Overlap: the last line of a segment is repeated as the first line of the next.
- * - start_sec / end_sec come from the first / last line.
+ * - start_sec / end_sec come from the first / last line (seconds, or paragraph numbers for text).
  */
 class Segmenter
 {
@@ -19,9 +19,10 @@ class Segmenter
 
     /**
      * @param  list<array{start: float, end: float, text: string}>  $lines
+     * @param  string|null  $glue  put between lines; null joins spoken lines into sentences
      * @return list<array{seq: int, start_sec: float, end_sec: float, text: string, token_estimate: int}>
      */
-    public function segment(array $lines): array
+    public function segment(array $lines, ?string $glue = null): array
     {
         $segments = [];
         $current = [];
@@ -53,8 +54,9 @@ class Segmenter
             $segments[] = $current;
         }
 
-        return array_map(function (array $group, int $seq) {
-            $text = $this->join(array_column($group, 'text'));
+        return array_map(function (array $group, int $seq) use ($glue) {
+            $texts = array_column($group, 'text');
+            $text = $glue === null ? $this->join($texts) : implode($glue, $texts);
 
             return [
                 'seq' => $seq,

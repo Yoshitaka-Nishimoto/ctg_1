@@ -45,8 +45,8 @@ new #[Title('質問')] class extends Component
                 ->map(fn (TranscriptSegment $s) => [
                     'id' => $s->id,
                     'source' => $s->source?->title,
-                    'time' => Display::mmss($s->start_sec),
-                    'url' => Display::youtube($s->source->video_id, $s->start_sec),
+                    'time' => $s->source->positionLabel($s->start_sec),
+                    'url' => $s->source->linkAt($s->start_sec),
                 ])->values()->all(),
             'trace_id' => $out['trace']->id,
         ];
@@ -57,7 +57,7 @@ new #[Title('質問')] class extends Component
 <div class="space-y-6">
     <div>
         <h1 class="text-2xl font-semibold">質問</h1>
-        <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">保存済みのノウハウと字幕だけを根拠に答えます。根拠がなければ「答えられない」と返します。</p>
+        <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">保存済みのノウハウと、動画の字幕・Web ページやチャットの本文だけを根拠に答えます。根拠がなければ「答えられない」と返します。</p>
     </div>
 
     <form wire:submit="ask" class="space-y-2">
@@ -78,7 +78,7 @@ new #[Title('質問')] class extends Component
         <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
             <p class="mb-3 text-sm text-zinc-500">Q. {{ $result['question'] }}</p>
             @if ($result['coverage'] === 'partial')
-                <p class="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:bg-sky-950 dark:text-sky-300">動画で直接述べられていない部分があります。関連するノウハウから組み立てた回答です。</p>
+                <p class="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:bg-sky-950 dark:text-sky-300">出典で直接述べられていない部分があります。関連するノウハウから組み立てた回答です。</p>
             @elseif ($result['coverage'] === 'none')
                 <p class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">保存済みのノウハウには、この質問に関係する根拠がありませんでした。</p>
             @endif
@@ -105,10 +105,10 @@ new #[Title('質問')] class extends Component
                     </ul>
                 </div>
                 <div>
-                    <p class="mb-1 font-medium">根拠の字幕</p>
+                    <p class="mb-1 font-medium">根拠の字幕・本文</p>
                     <ul class="space-y-1">
                         @forelse ($result['segments'] as $s)
-                            <li><a href="{{ $s['url'] }}" target="_blank" rel="noopener" class="hover:underline"><span class="font-mono text-rose-700 dark:text-rose-400">▶ {{ $s['time'] }}</span> {{ $s['source'] }}</a></li>
+                            <li><a href="{{ $s['url'] }}" target="_blank" rel="noopener" class="hover:underline"><span class="font-mono text-rose-700 dark:text-rose-400">{{ $s['time'] }}</span> {{ $s['source'] }}</a></li>
                         @empty
                             <li class="text-zinc-500">なし</li>
                         @endforelse

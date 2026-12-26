@@ -12,8 +12,9 @@ use Laravel\Ai\Promptable;
 use Stringable;
 
 /**
- * Summarizes a video and extracts know-how and concepts (contextGraph.md §4.4).
- * Prompt: resources/prompts/video_summarizer.md
+ * Summarizes a video, web page or LLM chat and extracts know-how and concepts (contextGraph.md §4.4).
+ * Prompt: resources/prompts/video_summarizer.md, or page_summarizer.md for pages and chats (D-0037).
+ * The name stays, because decision traces refer to it.
  */
 #[Timeout(300)]
 #[Temperature(0.2)]
@@ -21,9 +22,14 @@ class VideoSummarizer implements Agent, HasStructuredOutput
 {
     use Promptable;
 
+    /** @param  string  $kind  sources.kind */
+    public function __construct(private readonly string $kind = 'youtube') {}
+
     public function instructions(): Stringable|string
     {
-        return PromptLibrary::get('video_summarizer');
+        return $this->kind === 'youtube'
+            ? PromptLibrary::get('video_summarizer')
+            : PromptLibrary::get('page_summarizer', ['kind_label' => $this->kind === 'chat' ? 'LLM とのチャット' : 'Web ページ']);
     }
 
     public function schema(JsonSchema $schema): array
@@ -33,15 +39,15 @@ class VideoSummarizer implements Agent, HasStructuredOutput
             'summary_md' => $schema->string()->description('見出しと箇条書きを含む日本語 Markdown の要約')->required(),
             'key_points' => $schema->array()->items($schema->object([
                 'text' => $schema->string()->required(),
-                'start_sec' => $schema->integer()->description('その話題が始まる秒')->required(),
+                'start_sec' => $schema->integer()->description($this->kind === 'youtube' ? 'その話題が始まる秒' : 'その話題が始まる段落の番号')->required(),
             ]))->required(),
             'knowhows' => $schema->array()->items($schema->object([
                 'title' => $schema->string()->description('命令形または名詞句の簡潔なタイトル')->required(),
                 'body' => $schema->string()->description('何を・いつ・なぜ・どうやって')->required(),
                 'category' => $schema->string()->description('例: 設計, 運用, 学習法, ツール, ビジネス')->required(),
                 'tags' => $schema->array()->items($schema->string())->required(),
-                'evidence_segment_seqs' => $schema->array()->items($schema->integer())->description('根拠のセグメント番号（入力の [seq|mm:ss] の seq）')->required(),
-                'evidence_quote' => $schema->string()->description('根拠となる発言の短い引用（原文のまま、'.config('ctg.quote_max_chars').' 字以内）')->required(),
+                'evidence_segment_seqs' => $schema->array()->items($schema->integer())->description('根拠のセグメント番号（入力の [seq|位置] の seq）')->required(),
+                'evidence_quote' => $schema->string()->description('根拠となる部分の短い引用（原文のまま、'.config('ctg.quote_max_chars').' 字以内）')->required(),
                 'confidence' => $schema->number()->min(0)->max(1)->required(),
             ]))->required(),
             'excluded_note' => $schema->string()->description('ノウハウとして採らなかったものの傾向と理由（日本語）')->required(),

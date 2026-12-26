@@ -53,6 +53,23 @@ return [
         'max_searches' => (int) env('CTG_WEB_ASSESSMENT_MAX_SEARCHES', 3),
     ],
 
+    // P-011 (D-0037): LLM chats need a login or JavaScript, so they are never fetched; a human pastes the text.
+    'chat_hosts' => [
+        'chatgpt.com' => 'ChatGPT',
+        'chat.openai.com' => 'ChatGPT',
+        'claude.ai' => 'Claude',
+        'gemini.google.com' => 'Gemini',
+        'aistudio.google.com' => 'Google AI Studio',
+        'g.co' => 'Gemini',
+        'copilot.microsoft.com' => 'Copilot',
+        'perplexity.ai' => 'Perplexity',
+        'www.perplexity.ai' => 'Perplexity',
+        'grok.com' => 'Grok',
+        'chat.deepseek.com' => 'DeepSeek',
+        'chat.mistral.ai' => 'Le Chat',
+        'poe.com' => 'Poe',
+    ],
+
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none
@@ -61,6 +78,7 @@ return [
     // v6 (D-0027): the linker also judges know-how of the same video
     // v7 (D-0029): impact_assessor_source prompt (estimates for a whole video)
     // v8 (D-0031): P-010, a re-ingest duplicate is merged old → new without review
-    'prompt_version' => 'v8',
+    // v9 (D-0037): page_summarizer prompt; the other prompts speak of sources, not only videos
+    'prompt_version' => 'v9',
 
 ];

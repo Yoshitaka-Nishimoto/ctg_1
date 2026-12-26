@@ -212,8 +212,8 @@ new #[Title('ノウハウの詳細')] class extends Component
         <ul class="space-y-1 text-sm">
             @forelse ($knowhow->evidence ?? [] as $ev)
                 <li class="flex gap-3">
-                    <a href="{{ Display::youtube($knowhow->source->video_id, $ev['start_sec']) }}" target="_blank" rel="noopener"
-                       class="w-24 shrink-0 font-mono text-rose-700 hover:underline dark:text-rose-400">▶ {{ Display::mmss($ev['start_sec']) }}–{{ Display::mmss($ev['end_sec']) }}</a>
+                    <a href="{{ $knowhow->source->linkAt($ev['start_sec'], $ev['quote_short'] ?? null) }}" target="_blank" rel="noopener"
+                       class="w-24 shrink-0 font-mono text-rose-700 hover:underline dark:text-rose-400">{{ $knowhow->source->positionLabel($ev['start_sec']) }}@if ((int) $ev['end_sec'] !== (int) $ev['start_sec'])–{{ $knowhow->source->isYoutube() ? Display::mmss($ev['end_sec']) : (int) $ev['end_sec'] }}@endif</a>
                     <span class="text-zinc-600 dark:text-zinc-400">{{ $ev['quote_short'] ? '「'.$ev['quote_short'].'」' : '（引用なし）' }}</span>
                 </li>
             @empty
@@ -232,7 +232,7 @@ new #[Title('ノウハウの詳細')] class extends Component
                         @if ($row['type'] === 'knowhow' && $row['node'])
                             <a href="{{ route('knowhows.show', $row['node']) }}" wire:navigate class="hover:underline">{{ $row['node']->title }}</a>
                         @elseif ($row['type'] === 'source' && $row['node'])
-                            <a href="{{ route('sources.show', $row['node']) }}" wire:navigate class="text-zinc-600 hover:underline dark:text-zinc-400">動画: {{ $row['node']->title }}</a>
+                            <a href="{{ route('sources.show', $row['node']) }}" wire:navigate class="text-zinc-600 hover:underline dark:text-zinc-400">{{ $row['node']->kindLabel() }}: {{ $row['node']->label() }}</a>
                         @else
                             <span class="text-zinc-600 dark:text-zinc-400">{{ $row['node']?->name ?? $row['node']?->tldr ?? '?' }}</span>
                         @endif
@@ -286,7 +286,7 @@ new #[Title('ノウハウの詳細')] class extends Component
             <p class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $notice }}</p>
         @endif
 
-        <input type="text" wire:model.live.debounce.400ms="linkQuery" placeholder="相手を検索（空欄なら同じ動画のノウハウを表示）"
+        <input type="text" wire:model.live.debounce.400ms="linkQuery" placeholder="相手を検索（空欄なら同じ出典のノウハウを表示）"
                class="mt-3 w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
 
         <ul class="mt-2 max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">

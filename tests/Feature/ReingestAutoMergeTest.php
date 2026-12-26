@@ -29,11 +29,11 @@ class ReingestAutoMergeTest extends TestCase
 
         // Every same-video candidate is a confident duplicate; other videos are unrelated.
         KnowhowLinker::fake(function (string $prompt) {
-            preg_match_all('/^- ID (\d+)（(同じ動画|別の動画)/mu', $prompt, $m, PREG_SET_ORDER);
+            preg_match_all('/^- ID (\d+)（(同じ出典|別の出典)/mu', $prompt, $m, PREG_SET_ORDER);
 
             return ['judgements' => array_map(fn ($row) => [
                 'candidate_id' => (int) $row[1],
-                'relation' => $row[2] === '同じ動画' ? 'duplicate_of' : 'none',
+                'relation' => $row[2] === '同じ出典' ? 'duplicate_of' : 'none',
                 'direction' => 'new_to_candidate',
                 'confidence' => 0.95,
                 'rationale' => 'テスト用の判定',

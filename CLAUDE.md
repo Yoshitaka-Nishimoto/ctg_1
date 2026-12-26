@@ -1,7 +1,7 @@
 # CLAUDE.md — ctg_1（YouTube ノウハウ × コンテキストグラフ）
 
 ## このプロジェクトについて
-YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で日本語の要約とノウハウを抽出し、PostgreSQL（pgvector）上の **コンテキストグラフ**（事実 + 関係 + 判断の痕跡 + 人間の前例）として保存する Laravel 13 + Livewire アプリです。
+YouTube 動画の字幕、Web ページの本文、LLM のチャット（貼り付け）を取り込み（D-0037）、Gemini（Laravel AI SDK 経由）で日本語の要約とノウハウを抽出し、PostgreSQL（pgvector）上の **コンテキストグラフ**（事実 + 関係 + 判断の痕跡 + 人間の前例）として保存する Laravel 13 + Livewire アプリです。
 **設計の正本は `contextGraph.md`** です。作業開始時と、スキーマ・ジョブ・プロンプトに触れる前に必ず読んでください。人間向けの全体手順は `docs/SETUP_手順書.md` にあります。
 
 ## 環境（事実）
@@ -19,7 +19,7 @@ YouTube の URL から字幕を取得し、Gemini（Laravel AI SDK 経由）で�
 5. `.env`、`storage/app/private/yt/` 以下の取得データ、`.trace-mcp/` はコミットしない。
 6. **破壊的な操作**（`sail down -v`、`migrate:fresh`、ボリューム削除、`git reset --hard`、既存 Sail への操作）は、実行前に人間の確認を取る。Laravel Boost のツールや `artisan tinker` で DB のデータを変える場合も同じ。
 7. Laravel AI SDK・Livewire・pgvector の API は**推測で書かない。** `vendor/` のソースと公式ドキュメント（laravel.com/docs/13.x/ai-sdk など）で確認してから書く。Boost の `search-docs` とスキル（`ai-sdk-development` など）も使ってよいが、`search-docs` が使えないときも確認を省かない。
-8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、判断ログに追記する（理由と却下した案を必ず書く）。**アプリの設計判断は `contextGraph.md` §9「開発判断ログ」（D-番号）**、**コード索引や開発ツールの判断は `codebase_analysis.md`（A-番号）** に書く。コーディング規約は `.ai/rules` に置く（記録先の一覧は `contextGraph.md` §2.1）。D-番号の次は **D-0037** から始める（D-0034 と D-0035 は A-0001 と A-0002 に移した欠番。再利用しない）。
+8. 設計判断・ライブラリ選定・ポリシー変更・想定外の回避策は、判断ログに追記する（理由と却下した案を必ず書く）。**アプリの設計判断は `contextGraph.md` §9「開発判断ログ」（D-番号）**、**コード索引や開発ツールの判断は `codebase_analysis.md`（A-番号）** に書く。コーディング規約は `.ai/rules` に置く（記録先の一覧は `contextGraph.md` §2.1）。D-番号の次は **D-0038** から始める（D-0034 と D-0035 は A-0001 と A-0002 に移した欠番。再利用しない）。
 9. コード構造を調べるときは、grep やファイル全体の読み込みより先に trace-mcp（MCP サーバー `trace`、D-0033・A-0001）を使う。使い分けは末尾の「trace-mcp」節に従う。
 10. 小さな単位でコミットする（Conventional Commits、例: `feat(ingest): add FetchTranscriptJob`）。
 11. UI 文言・要約・ノウハウ・判断理由は日本語。コードの識別子とコメントは英語でよい。
@@ -175,7 +175,8 @@ app/
   Services/ContextGraph/PrecedentFinder.php
   Services/ContextGraph/GraphQuery.php         # §7 の再帰 CTE
   Services/ContextGraph/EdgeWriter.php         # 無向エッジの正規化・重複防止
-  Actions/IngestYoutubeUrl.php
+  Actions/IngestUrl.php                    # 動画・Web ページ・チャットの受付（D-0037 で IngestYoutubeUrl から改名）
+  Actions/AnalyzeSource.php                # 分析の開始（D-0036）
 ```
 
 - エージェントは `sail artisan make:agent` で作成し、SDK の構造化出力の仕組み（vendor のコードで確認）で §4.4 / §4.5 のスキーマを定義する。プロンプトは `resources/prompts/*.md` に置き、`prompt_version` を持たせる。
@@ -204,7 +205,7 @@ app/
 
 ## Phase 8: テスト
 - Pest（または PHPUnit）で、AI 呼び出しは SDK のフェイク（`Agent::fake()`、埋め込みのフェイクなど。名前は vendor で確認）を使い、外部通信をしない。
-- 必須テスト: `UrlNormalizer`、`VttParser`（重複行除去）、`PolicyGate`（P-002〜P-005）、`EdgeWriter`（無向の正規化と一意性）、`DecisionTrace` の不変性、`IngestYoutubeUrl` の重複スキップ、レビュー裁定によるエッジ作成・統合の付け替え。
+- 必須テスト: `UrlNormalizer`、`VttParser`（重複行除去）、`PolicyGate`（P-002〜P-005）、`EdgeWriter`（無向の正規化と一意性）、`DecisionTrace` の不変性、`IngestUrl` の重複スキップ、レビュー裁定によるエッジ作成・統合の付け替え。
 - `YtDlpClient` は `Process::fake()` でテストする。
 
 **完了条件**: `./vendor/bin/sail test` がすべて成功すること。
@@ -223,7 +224,7 @@ app/
 ./vendor/bin/sail artisan migrate
 ./vendor/bin/sail artisan queue:work --tries=3 --timeout=600   # 通常は queue サービスが常駐（D-0019）
 ./vendor/bin/sail artisan queue:restart                        # PHP を変更したらワーカーに再読み込みさせる
-./vendor/bin/sail artisan ctg:ingest "<YouTube URL>"              # 字幕の取り込みまで
+./vendor/bin/sail artisan ctg:ingest "<URL>"                      # 字幕・Web ページの本文の取り込みまで
 ./vendor/bin/sail artisan ctg:analyze <source ID>                   # 要約・ノウハウ抽出・関係付け（D-0036）
 ./vendor/bin/sail artisan ctg:link <source ID> | --all              # 関係付けだけを再実行（判定済みの組は飛ばす。D-0027）
 ./vendor/bin/sail npm run dev | build

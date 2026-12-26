@@ -15,7 +15,7 @@ class Display
 {
     public const STATUS_LABELS = [
         'queued' => '待機中',
-        'fetching' => '字幕取得中',
+        'fetching' => '本文・字幕の取得中',
         'segmenting' => '分割・埋め込み中',
         'ready' => '未分析',
         'summarizing' => '要約中',
@@ -23,6 +23,7 @@ class Display
         'done' => '完了',
         'failed' => '失敗',
         'needs_review' => '要確認',
+        'needs_text' => '本文の貼り付け待ち',
     ];
 
     public const OUTCOME_LABELS = [
@@ -126,14 +127,6 @@ class Display
             : sprintf('%d:%02d', intdiv($s, 60), $s % 60);
     }
 
-    /** https://www.youtube.com/watch?v={id}&t={sec}s (CLAUDE.md Phase 7) */
-    public static function youtube(string $videoId, int|float|null $seconds = null): string
-    {
-        $url = "https://www.youtube.com/watch?v={$videoId}";
-
-        return $seconds === null ? $url : $url.'&t='.(int) floor((float) $seconds).'s';
-    }
-
     /** Markdown from the AI, rendered without raw HTML or unsafe links. */
     public static function markdown(?string $markdown): string
     {
@@ -144,7 +137,7 @@ class Display
     }
 
     /**
-     * Turn [K12] into a know-how link and [S34] into a time-coded video link.
+     * Turn [K12] into a know-how link and [S34] into a link to its place in the source.
      *
      * @param  Collection<int, TranscriptSegment>  $segments  keyed by id, with source loaded
      */
@@ -165,9 +158,9 @@ class Display
 
             return sprintf(
                 '<a href="%s" target="_blank" rel="noopener" class="font-mono text-rose-700 hover:underline dark:text-rose-400">[%s %s]</a>',
-                e(self::youtube($segment->source->video_id, $segment->start_sec)),
+                e($segment->source->linkAt($segment->start_sec)),
                 'S'.$segment->id,
-                self::mmss($segment->start_sec),
+                $segment->source->positionLabel($segment->start_sec),
             );
         }, $html);
     }

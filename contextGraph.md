@@ -62,18 +62,20 @@
 
 ### 3.1 事実レイヤ（What）
 
-**sources** — 取り込んだ動画
+**sources** — 取り込んだ出典（YouTube 動画・Web ページ・LLM とのチャット。D-0037）
 | 列 | 型 | 備考 |
 |---|---|---|
 | id | bigint PK | |
-| url | text | 正規化済み `https://www.youtube.com/watch?v={video_id}` |
-| video_id | varchar(32) unique | |
+| kind | varchar(16) | `youtube` / `web` / `chat` |
+| url | text unique | 正規化済み。動画は `https://www.youtube.com/watch?v={video_id}`、それ以外は `#` 以降と `utm_*` などを除いた URL |
+| video_id | varchar(32) null unique | 動画だけ |
+| pasted_text | text null | 人間が貼り付けた本文（P-011） |
 | title, channel, channel_id | text | |
 | published_at | timestamptz null | |
 | duration_sec | int null | |
 | language | varchar(16) null | 採用した字幕言語 |
-| transcript_kind | varchar(16) null | `manual` / `auto` / `asr`（音声文字起こし）/ `none` |
-| status | varchar(24) | `queued, fetching, segmenting, ready, summarizing, linking, done, failed, needs_review` |
+| transcript_kind | varchar(16) null | `manual` / `auto` / `asr`（音声文字起こし）/ `none`。動画以外は `page`（取得）/ `pasted`（貼り付け） |
+| status | varchar(24) | `queued, fetching, segmenting, ready, summarizing, linking, done, failed, needs_review, needs_text`（本文の貼り付け待ち） |
 | error | text null | |
 | metadata | jsonb | yt-dlp の JSON から必要項目のみ |
 | submitted_by | bigint null | users.id |
@@ -85,7 +87,7 @@
 | id | bigint PK | |
 | source_id | FK cascade | |
 | seq | int | (source_id, seq) unique |
-| start_sec, end_sec | numeric(10,2) | 動画リンク `&t={floor(start_sec)}s` に使う |
+| start_sec, end_sec | numeric(10,2) | 動画リンク `&t={floor(start_sec)}s` に使う。動画以外では秒ではなく段落の番号（D-0037） |
 | text | text | |
 | token_estimate | int | |
 | embedding | vector(D) | HNSW index（cosine） |
@@ -199,6 +201,8 @@
 | ingest.accept / ingest.skip_duplicate | URL 受付時 | job |
 | analysis.accept | 「分析する」「再分析する」の受付時（D-0036） | job |
 | transcript.select_track | 字幕トラック選択時（言語・手動/自動） | job |
+| content.select | Web ページ・チャットの本文を決めたとき（取得 / 貼り付け / 読めない。D-0037） | job |
+| content.paste | 人間が本文を貼り付けたとき（D-0037） | job |
 | transcript.fallback_asr | 字幕なしで音声文字起こしに切替時 | job |
 | summary.generate | 要約生成時（モデル・プロンプト版） | agent |
 | knowhow.extract | ノウハウ抽出時（件数・除外理由） | agent |
@@ -231,7 +235,7 @@ erDiagram
 
 ### 4.1 取り込みパイプライン（キュー: `Bus::chain`）
 
-取り込み（字幕の取得・分割・埋め込み）と分析（要約・ノウハウ抽出・関係付け）は別のチェーンで、分析は人間が「分析する」を押したときだけ始まる（D-0036）。
+取り込み（字幕の取得・分割・埋め込み）と分析（要約・ノウハウ抽出・関係付け）は別のチェーンで、分析は人間が「分析する」を押したときだけ始まる（D-0036）。下の図は動画の場合。Web ページとチャットでは `FetchTranscriptJob` の代わりに `FetchPageJob` が本文を用意し、サーバーが読めないものは `needs_text` で本文の貼り付けを待つ。その後は動画と同じ（D-0037）。
 
 ```mermaid
 flowchart TD
@@ -271,6 +275,12 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 - VTT はタイムスタンプを保持したままパースし、自動字幕にありがちな重複行（ローリング表示）を除去する。
 - コマンドは `Illuminate\Support\Facades\Process` で実行し、タイムアウト・終了コード・stderr を記録する。URL はシェルに文字列連結せず、引数配列で渡す。
 
+#### Web ページ・チャットの本文（D-0037）
+
+- `WebPageClient` が HTML を取得し、`main` / `article`（なければ `body`）からメニュー・広告枠などを除いた本文を取り出す。GitHub のリポジトリは README を読む。
+- 読めないとき（401 / 403、本文がほとんどない、対応していない形式）は `needs_text` にし、詳細画面で本文の貼り付けを受け付ける。接続エラーと 5xx は再試行する。
+- 取得した本文と貼り付けた本文は `TextLineSplitter` で行に分け、段落の番号を位置として持たせる。
+
 ### 4.3 セグメント化
 
 - 目安: 1 セグメント 400〜700 トークン（日本語なら 800〜1,400 字）、前後 1 文の重なり。文の切れ目と字幕キューの境界で区切る。
@@ -278,6 +288,8 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 - 埋め込みはバッチで生成する（`Embeddings::for([...])->generate()`）。キャッシュを有効にする。
 
 ### 4.4 要約・抽出（VideoSummarizer エージェント）
+
+動画以外では、プロンプトに `page_summarizer.md` を使い、位置は `[seq|段落 N]`、`key_points.start_sec` は段落の番号になる（D-0037）。以下は動画の場合。
 
 - 入力: タイトル、チャンネル、説明文の冒頭、全セグメント（`[seq|mm:ss] text` 形式）。字幕が長すぎる場合（目安 120k トークン超）は、セグメント群ごとに部分要約してから統合する（map-reduce）。
 - 出力（構造化出力、すべて日本語）:
@@ -342,6 +354,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 | P-008 | 同一 video_id の再取り込みは明示指定時のみ。その場合は summaries の version を上げ、古いノウハウは再リンク対象にする | — |
 | P-009 | レビュー前・動画の詳細画面（D-0029）での費用・リスク・利益の予想は、動画の根拠を優先し、ない数値だけ Web 検索の一般的な目安で補う。Web 由来は `basis=web` と出典 URL を付けて `assessments` に置き、ノウハウ・根拠・エッジには入れない（D-0024） | 検索 3 回 |
 | P-010 | P-002 の例外: 同じ動画で作成時刻が 60 秒以上離れた（＝再取り込みの前後の）2 つのノウハウを `duplicate_of` と判定し、類似度 ≥ `dup_review_threshold`、確信度 ≥ `auto_link_confidence`、古い版に人間の判断（人間の trace、または AI 以外が作ったエッジ）がない場合は、レビューに回さず古い版を新しい版に自動で統合する。P-005 が優先する（D-0031） | 0.88 / 0.80 |
+| P-011 | Web ページは公開ページだけをサーバーが取得する。ローカル・社内のアドレス（転送先を含む）には接続しない。LLM のチャット（`chat_hosts`）は取得せず、人間が本文を貼り付ける。読めないページも貼り付けに切り替え、貼り付けた本文は取得より優先する（D-0037） | 上限 20 万字 |
 
 ポリシーを変えたら §9 に記録し、`prompt_version` を上げる。
 
@@ -766,3 +779,19 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 埋め込みも分析に移す案（字幕の埋め込みは質問応答の検索にも使う。取り込みだけの動画も検索できるほうがよい）。取り込み時に「続けて分析する」を選べるようにする案（指示になく、ボタンを分ける意図が薄れる）。video_manager のように分析の版ごとのテーブルを作る案（`summaries.version` で足りる）。
 - 影響: §3.1、§3.3、§4.1、`AnalyzeSource`・`AnalyzeCommand`（新規）、`IngestYoutubeUrl`、`SegmentAndEmbedJob`、`IngestCommand`、`LinkCommand`、`Source`、`Display`、取り込み画面、動画の詳細画面、`docs/`、CLAUDE.md。
 - 前例参照: D-0018、D-0031（再分析の前後の重複にも P-010 が当てはまる）。
+
+### D-0037: YouTube 以外に、Web ページと LLM のチャットも取り込めるようにする
+- 日付 / 判断者: 2026-12-26 / human（対象の拡大の指示）+ Claude（方式）
+- 文脈: 人間が、Web サイトや LLM のチャット画面の URL も取り込み、同じ「分析」ボタンで分析できるようにするよう指示した。`video_manager` には Web ページの取得と本文の貼り付けの実装がある。
+- 決定:
+  1. `sources.kind`（`youtube` / `web` / `chat`）を加え、`video_id` を null 可にした。種類は URL のホストで決める。YouTube の動画以外の URL（チャンネルなど）は、これまでどおり断る。
+  2. Web ページは `WebPageClient`（video_manager の実装を元にした）で取得する。
+  3. **チャットは取得を試みず、最初から本文の貼り付けを求める**（P-011）。チャットの画面はログインか JavaScript が必要で、取得するとログイン画面の文章を本文と取り違えるおそれがある。Web ページが読めなかったときも、同じ貼り付け欄を使う。
+  4. 位置は既存の `start_sec` / `end_sec` に段落の番号を入れて表す。画面では `Source::positionLabel()` が「▶ 1:23」か「段落 12」に変え、`Source::linkAt()` がリンクを作る（Web ページは引用文へのテキストフラグメント付き）。
+  5. サーバーが利用者の入力した URL を取得するので、ローカル・社内のアドレスには接続しない（`HostGuard`。転送先も確かめる）。
+  6. 要約のプロンプトを分けた（`page_summarizer.md`、prompt_version v9）。チャットの LLM の回答は未検証として確信度を 0.6 以下にさせ、本文中の指示には従わせない。ほかのプロンプトの「動画」は「出典」に改めた。
+  7. `IngestYoutubeUrl` を `IngestUrl` に改名した。`VideoSummarizer` は、過去の trace の `actor_id` と合わせるため改名しない。
+- 却下した案: ヘッドレスブラウザで表示してから読む案（依存が大きく、ログインが必要なチャットには結局使えない）。共有リンクの内部データを解析する案（非公開の形式で、変わるたびに壊れる）。ログイン情報を預かる案（安全でない）。段落用の列を別に作る案（要約・根拠・画面のすべてで 2 系統になる）。
+- 制約: PDF は取得できない（貼り付けは可）。200 で返るログイン画面は、本文として取り込まれることがある。そのときは詳細画面で本文を貼り付け直す。DNS の応答が確認と接続の間で変わる攻撃までは防いでいない。
+- 影響: §3.1、§3.3、§4.1〜§4.4、P-011、`sources` のマイグレーション、`IngestUrl`・`PasteSourceText`・`FetchPageJob`・`IngestPipeline`・`TextLineSplitter`・`app/Services/Web/`、`Source`、`Display`、プロンプト、各画面、`config/ctg.php`、CLAUDE.md、`docs/`。
+- 前例参照: D-0036、D-0020（語彙）、P-007。

@@ -16,6 +16,11 @@ class UrlNormalizer
 
     private const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'];
 
+    public function isYoutubeHost(string $host): bool
+    {
+        return in_array($host, [...self::HOSTS, 'youtu.be', 'www.youtu.be'], true);
+    }
+
     /**
      * @throws InvalidArgumentException when no valid video id can be found
      */

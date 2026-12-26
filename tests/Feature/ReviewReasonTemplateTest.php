@@ -56,7 +56,7 @@ class ReviewReasonTemplateTest extends TestCase
         $ai = $this->duplicate($new, $old);
 
         Livewire::actingAs($this->user)->test('pages::review')
-            ->assertSet("reasons.{$ai->id}", '再取り込み（P-008）で、同じ動画から同じ内容が再抽出されたため、「実質コストを評価する」に統合する。')
+            ->assertSet("reasons.{$ai->id}", '再取り込み（P-008）で、同じ出典から同じ内容が再抽出されたため、「実質コストを評価する」に統合する。')
             ->assertSee('定型の理由を入れてあります')
             ->call('rule', $ai->id, 'approve')
             ->assertHasNoErrors();

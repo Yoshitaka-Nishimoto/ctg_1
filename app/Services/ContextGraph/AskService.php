@@ -80,8 +80,8 @@ class AskService
             actorId: KnowledgeAnswerer::class,
             subject: null,
             rationale: match ($answer['coverage']) {
-                'full' => sprintf('質問「%s」に、ノウハウ %d 件・字幕 %d 件を根拠に回答した（根拠が直接答えている）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
-                'partial' => sprintf('質問「%s」に、ノウハウ %d 件・字幕 %d 件を根拠に回答した（根拠は一部・関連する原則のみ）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
+                'full' => sprintf('質問「%s」に、ノウハウ %d 件・字幕や本文 %d 件を根拠に回答した（根拠が直接答えている）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
+                'partial' => sprintf('質問「%s」に、ノウハウ %d 件・字幕や本文 %d 件を根拠に回答した（根拠は一部・関連する原則のみ）。', Str::limit($question, 80), count($answer['used_knowhow_ids']), count($answer['used_segment_ids'])),
                 default => sprintf('質問「%s」に関係する根拠がなく、保存済みのノウハウからは答えられないと判断した。', Str::limit($question, 80)),
             },
             outcome: $answer['answerable'] ? 'applied' : 'skipped',
@@ -137,7 +137,7 @@ class AskService
         $parts = ["## 質問\n{$question}", '', '## ノウハウ'];
 
         foreach ($knowhows as $k) {
-            $parts[] = sprintf("[K%d] %s\n%s\n出典: %s", $k->id, $k->title, Str::limit($k->body, 600), $k->source?->title);
+            $parts[] = sprintf("[K%d] %s\n%s\n出典（%s）: %s", $k->id, $k->title, Str::limit($k->body, 600), $k->source?->kindLabel(), $k->source?->title);
         }
         if ($knowhows->isEmpty()) {
             $parts[] = '（該当なし）';
@@ -153,9 +153,9 @@ class AskService
         }
 
         $parts[] = '';
-        $parts[] = '## 字幕セグメント';
+        $parts[] = '## セグメント';
         foreach ($segments as $s) {
-            $parts[] = sprintf('[S%d] (%s, %d秒〜) %s', $s->id, $s->source?->title, (int) $s->start_sec, Str::limit($s->text, 700));
+            $parts[] = sprintf('[S%d] (%s「%s」, %s〜) %s', $s->id, $s->source?->kindLabel(), $s->source?->title, $s->source?->positionLabel($s->start_sec), Str::limit($s->text, 700));
         }
         if ($segments->isEmpty()) {
             $parts[] = '（該当なし）';

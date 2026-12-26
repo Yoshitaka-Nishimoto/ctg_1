@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Display;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,16 +10,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
- * An ingested YouTube video (contextGraph.md §3.1).
+ * An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).
  */
 #[Unguarded]
 class Source extends Model
 {
-    /** `ready`: ingested, waiting for a human to start the analysis (D-0036). */
-    public const STATUSES = ['queued', 'fetching', 'segmenting', 'ready', 'summarizing', 'linking', 'done', 'failed', 'needs_review'];
+    public const KIND_LABELS = ['youtube' => '動画', 'web' => 'Web ページ', 'chat' => 'チャット'];
+
+    /**
+     * `ready`: ingested, waiting for a human to start the analysis (D-0036).
+     * `needs_text`: the server cannot read the page, waiting for pasted text (D-0037).
+     */
+    public const STATUSES = ['queued', 'fetching', 'segmenting', 'ready', 'summarizing', 'linking', 'done', 'failed', 'needs_review', 'needs_text'];
 
     /** A job is queued or running for the video. */
     public const RUNNING_STATUSES = ['queued', 'fetching', 'segmenting', 'summarizing', 'linking'];
+
+    protected $attributes = ['kind' => 'youtube'];
 
     protected function casts(): array
     {
@@ -65,6 +73,47 @@ class Source extends Model
         return $this->segments()->exists() && $this->segments()->whereNull('embedding')->doesntExist();
     }
 
+    public function isYoutube(): bool
+    {
+        return $this->kind === 'youtube';
+    }
+
+    public function kindLabel(): string
+    {
+        return self::KIND_LABELS[$this->kind] ?? $this->kind;
+    }
+
+    /** Title, or something that still identifies the source before it is fetched. */
+    public function label(): string
+    {
+        return (string) ($this->title ?? $this->video_id ?? $this->url);
+    }
+
+    /** Whether the detail page has something to do or show (a video still being ingested has nothing). */
+    public function hasDetailPage(): bool
+    {
+        return ! $this->isYoutube() || in_array($this->status, ['ready', 'done'], true);
+    }
+
+    /**
+     * Link to the evidence in the original (P-007): the second of a video; for a web page the
+     * quote, as a text fragment that browsers scroll to and highlight when it matches.
+     */
+    public function linkAt(int|float|null $position, ?string $quote = null): string
+    {
+        return match (true) {
+            $this->isYoutube() => $this->watchUrl($position),
+            $this->kind === 'web' && filled($quote) => $this->url.'#:~:text='.str_replace('-', '%2D', rawurlencode($quote)),
+            default => $this->url,
+        };
+    }
+
+    /** start_sec / end_sec for people: a time in a video, a paragraph number elsewhere. */
+    public function positionLabel(int|float|null $position): string
+    {
+        return $this->isYoutube() ? '▶ '.Display::mmss($position) : '段落 '.(int) $position;
+    }
+
     /** YouTube link to a given second (P-007: send users to the original video). */
     public function watchUrl(int|float|null $seconds = null): string
     {
@@ -76,9 +125,14 @@ class Source extends Model
     /**
      * YouTube's "high" thumbnail (480x360), the same image video_manager shows.
      * Built from the video ID, so no API call or stored column is needed.
+     * A web page has its og:image, if any.
      */
-    public function thumbnailUrl(): string
+    public function thumbnailUrl(): ?string
     {
+        if (! $this->isYoutube()) {
+            return $this->metadata['image_url'] ?? null;
+        }
+
         return "https://i.ytimg.com/vi/{$this->video_id}/hqdefault.jpg";
     }
 }

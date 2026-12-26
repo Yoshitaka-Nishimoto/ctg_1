@@ -32,6 +32,6 @@ trait IngestStep
 
     public static function workDir(Source $source): string
     {
-        return storage_path("app/private/yt/{$source->video_id}");
+        return storage_path('app/private/yt/'.($source->video_id ?? "source-{$source->id}"));
     }
 }

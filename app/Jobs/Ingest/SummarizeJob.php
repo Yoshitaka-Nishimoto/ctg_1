@@ -41,13 +41,13 @@ class SummarizeJob implements ShouldQueue
         $limit = (int) config('ctg.max_transcript_tokens');
 
         if ($tokens > $limit) {
-            $this->stopChain($source, "字幕が長すぎます（推定 {$tokens} トークン > 上限 {$limit}）。");
+            $this->stopChain($source, "{$source->kindLabel()}の内容が長すぎます（推定 {$tokens} トークン > 上限 {$limit}）。");
 
             return;
         }
 
         $model = (string) config('ctg.summary_model');
-        $response = (new VideoSummarizer)->prompt(
+        $response = (new VideoSummarizer($source->kind))->prompt(
             $this->buildPrompt($source, $segments),
             provider: config('ctg.text_provider'),
             model: $model,
@@ -62,15 +62,15 @@ class SummarizeJob implements ShouldQueue
 
     private function buildPrompt(Source $source, Collection $segments): string
     {
-        $lines = $segments->map(fn (TranscriptSegment $s) => sprintf('[%d|%s] %s', $s->seq, $this->mmss($s->start_sec), $s->text));
+        $lines = $segments->map(fn (TranscriptSegment $s) => sprintf('[%d|%s] %s', $s->seq, $source->isYoutube() ? $this->mmss($s->start_sec) : $source->positionLabel($s->start_sec), $s->text));
 
         return implode("\n", [
             "タイトル: {$source->title}",
-            "チャンネル: {$source->channel}",
+            ($source->isYoutube() ? 'チャンネル' : 'サイト名').": {$source->channel}",
             '説明文の冒頭: '.mb_substr((string) ($source->metadata['description'] ?? ''), 0, 500),
-            "字幕の言語: {$source->language}（{$source->transcript_kind}）",
+            ...($source->isYoutube() ? ["字幕の言語: {$source->language}（{$source->transcript_kind}）"] : []),
             '',
-            '## 字幕セグメント',
+            $source->isYoutube() ? '## 字幕セグメント' : '## 本文のセグメント',
             ...$lines,
         ]);
     }
@@ -106,7 +106,7 @@ class SummarizeJob implements ShouldQueue
             actorType: 'agent',
             actorId: VideoSummarizer::class,
             subject: $summary,
-            rationale: sprintf('字幕 %d セグメント（推定 %d トークン、%s / %s）から要約 v%d を生成した。論点 %d 件。', $segments->count(), $tokens, $source->language, $source->transcript_kind, $version, count($summary->key_points)),
+            rationale: sprintf('%s %d セグメント（推定 %d トークン、%s）から要約 v%d を生成した。論点 %d 件。', $source->isYoutube() ? '字幕' : '本文', $segments->count(), $tokens, implode(' / ', array_filter([$source->language, $source->transcript_kind])), $version, count($summary->key_points)),
             outcome: 'applied',
             inputs: ['source_id' => $source->id, 'segment_count' => $segments->count(), 'token_estimate' => $tokens, 'version' => $version],
             policyIds: ['P-006'],

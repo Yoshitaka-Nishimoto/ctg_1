@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\AnalyzeSource;
+use App\Actions\PasteSourceText;
 use App\Models\Assessment;
 use App\Models\GraphEdge;
 use App\Models\Knowhow;
@@ -8,21 +9,41 @@ use App\Models\Source;
 use App\Models\TranscriptSegment;
 use App\Services\ContextGraph\ImpactAssessmentService;
 use App\Services\ContextGraph\ReviewService;
+use App\Services\Web\WebPageClient;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('動画の詳細')] class extends Component
+new #[Title('取り込み詳細')] class extends Component
 {
     public Source $source;
 
     /** @var array<int, string> instruction for estimates, keyed by source id (shared partial, D-0029) */
     public array $instructions = [];
 
+    public string $pastedTitle = '';
+
+    public string $pastedText = '';
+
     public function mount(Source $source): void
     {
         $this->source = $source->load('currentSummary');
+    }
+
+    /** Take the text of a page the server cannot read, and ingest it (D-0037). */
+    public function paste(): void
+    {
+        $this->resetErrorBag('pastedText');
+
+        try {
+            app(PasteSourceText::class)($this->source, $this->pastedText, $this->pastedTitle, auth()->user());
+            $this->reset('pastedTitle', 'pastedText');
+        } catch (DomainException $e) {
+            $this->addError('pastedText', $e->getMessage());
+        }
+
+        $this->source->refresh();
     }
 
     /** Start the summary, know-how extraction and linking; again = a new version (D-0036, P-008). */
@@ -68,7 +89,7 @@ new #[Title('動画の詳細')] class extends Component
 
         return [
             'latest' => $latest,
-            'segments' => TranscriptSegment::with('source:id,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
+            'segments' => TranscriptSegment::with('source:id,kind,url,video_id')->whereKey($segmentIds)->get()->keyBy('id'),
             'running' => $latest->flatten()->contains(fn (Assessment $a) => $a->status === 'running'),
         ];
     }
@@ -127,34 +148,38 @@ new #[Title('動画の詳細')] class extends Component
 <div class="space-y-8">
     <header>
         <a href="{{ route('home') }}" wire:navigate class="text-sm text-zinc-500 hover:underline">← 取り込み一覧</a>
-        <h1 class="mt-2 text-2xl font-semibold">{{ $source->title ?? $source->video_id }}</h1>
+        <h1 class="mt-2 break-words text-2xl font-semibold">{{ $source->label() }}</h1>
         <p class="mt-1 text-sm text-zinc-500">
-            {{ $source->channel }}
+            {{ $source->kindLabel() }}
+            @if ($source->channel) · {{ $source->channel }} @endif
             @if ($source->published_at) · {{ $source->published_at->format('Y-m-d') }} @endif
             @if ($source->duration_sec) · {{ Display::mmss($source->duration_sec) }} @endif
-            · 字幕: {{ $source->language }}（{{ $source->transcript_kind }}）
-            · <a href="{{ $source->url }}" target="_blank" rel="noopener" class="text-sky-700 hover:underline dark:text-sky-400">YouTube で見る</a>
+            @if ($source->isYoutube())
+                · 字幕: {{ $source->language }}（{{ $source->transcript_kind }}）
+            @elseif ($source->transcript_kind)
+                · 本文: {{ $source->transcript_kind === 'pasted' ? '貼り付け' : 'ページから取得' }}
+            @endif
+            · <a href="{{ $source->url }}" target="_blank" rel="noopener" class="text-sky-700 hover:underline dark:text-sky-400">{{ $source->isYoutube() ? 'YouTube で見る' : '元のページを開く' }}</a>
         </p>
         @if ($this->pendingCount > 0)
             <a href="{{ route('review') }}" wire:navigate class="mt-3 inline-block rounded-lg bg-amber-50 px-3 py-1.5 text-sm text-amber-800 hover:underline dark:bg-amber-950 dark:text-amber-300">
-                この動画のノウハウに、レビュー待ちの判断が {{ $this->pendingCount }} 件あります →
+                このノウハウに、レビュー待ちの判断が {{ $this->pendingCount }} 件あります →
             </a>
         @endif
     </header>
 
-    {{-- Poll only while a job is running for this video. --}}
+    {{-- Poll only while a job is running for this source. --}}
     <section @if ($source->isRunning()) wire:poll.3s @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
-            {{-- Same thumbnail as the ingest list, linked to the video. --}}
+            {{-- Same thumbnail as the ingest list, linked to the original. --}}
             <a href="{{ $source->url }}" target="_blank" rel="noopener"
                class="block w-40 shrink-0 overflow-hidden rounded-md bg-zinc-100 dark:bg-zinc-800">
-                <img src="{{ $source->thumbnailUrl() }}" alt="「{{ $source->title ?? $source->video_id }}」のサムネイル"
-                     width="160" height="90" class="aspect-video w-full object-cover">
+                <x-source-thumbnail :source="$source" />
             </a>
             <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-4">
                     <h2 class="text-lg font-semibold">分析 <span class="text-xs font-normal text-zinc-500">{{ Display::status($source->status) }}</span></h2>
-                    <button type="button" wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze" @disabled($source->isRunning())
+                    <button type="button" wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze" @disabled($source->isRunning() || $source->status === 'needs_text')
                             class="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
                         {{ $source->currentSummary ? '再分析する' : '分析する' }}
                     </button>
@@ -162,6 +187,8 @@ new #[Title('動画の詳細')] class extends Component
                 <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
                     @if ($source->currentSummary)
                         再分析すると、要約は新しい版になり、ノウハウも抽出し直します。
+                    @elseif ($source->status === 'needs_text')
+                        下の欄に本文を貼り付けて取り込むと、分析できるようになります。
                     @else
                         まだ分析していません。「分析する」を押すと、要約・ノウハウの抽出・関係付けを行います。
                     @endif
@@ -171,6 +198,27 @@ new #[Title('動画の詳細')] class extends Component
             </div>
         </div>
     </section>
+
+    @unless ($source->isYoutube())
+        <details @if ($source->status === 'needs_text') open @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+            <summary class="cursor-pointer text-lg font-semibold">本文を貼り付ける</summary>
+            <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                チャットや、ログインが必要なページは、サーバーから読めません。元のページで全体を選択（Ctrl+A）してコピーし、ここに貼り付けてください。
+                貼り付けた本文は保存され、検索用データの作成と分析のために Gemini に送られます。パスワードや個人情報は、貼り付ける前に消してください。
+            </p>
+            <form wire:submit="paste" class="mt-3 space-y-2">
+                <input type="text" wire:model="pastedTitle" maxlength="250" placeholder="タイトル（任意。空欄なら今のまま）"
+                       class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950">
+                <textarea wire:model="pastedText" rows="10" maxlength="{{ WebPageClient::MAX_TEXT_CHARS }}" placeholder="本文"
+                          class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
+                @error('pastedText') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                <button type="submit" wire:loading.attr="disabled" wire:target="paste" @disabled($source->isRunning())
+                        class="rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+                    {{ $source->pasted_text === null ? 'この本文を取り込む' : 'この本文で取り込み直す' }}
+                </button>
+            </form>
+        </details>
+    @endunless
 
     @if ($summary = $source->currentSummary)
         <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
@@ -183,8 +231,8 @@ new #[Title('動画の詳細')] class extends Component
                 <ul class="space-y-1 text-sm">
                     @foreach ($summary->key_points as $point)
                         <li class="flex gap-3">
-                            <a href="{{ Display::youtube($source->video_id, $point['start_sec']) }}" target="_blank" rel="noopener"
-                               class="w-14 shrink-0 font-mono text-rose-700 hover:underline dark:text-rose-400">{{ Display::mmss($point['start_sec']) }}</a>
+                            <a href="{{ $source->linkAt($point['start_sec']) }}" target="_blank" rel="noopener"
+                               class="w-20 shrink-0 font-mono text-rose-700 hover:underline dark:text-rose-400">{{ $source->positionLabel($point['start_sec']) }}</a>
                             <span>{{ $point['text'] }}</span>
                         </li>
                     @endforeach
@@ -192,7 +240,7 @@ new #[Title('動画の詳細')] class extends Component
             @endif
 
             <h3 class="mb-2 mt-6 font-semibold">費用・リスク・利益の予想</h3>
-            <p class="mb-2 text-xs text-zinc-500">この動画のノウハウを実践する場合の見積もりです。ボタンを押したときだけ Gemini を呼びます。</p>
+            <p class="mb-2 text-xs text-zinc-500">このノウハウを実践する場合の見積もりです。ボタンを押したときだけ Gemini を呼びます。</p>
             {{-- Poll only while an estimate is running. --}}
             <div @if ($this->assessments['running']) wire:poll.4s @endif class="space-y-2">
                 @include('partials.assessment-panel', ['traceId' => $source->id, 'assessments' => $this->assessments])
@@ -217,9 +265,9 @@ new #[Title('動画の詳細')] class extends Component
                     @if (! empty($knowhow->evidence))
                         <div class="mt-2 flex flex-wrap gap-2 text-xs">
                             @foreach ($knowhow->evidence as $ev)
-                                <a href="{{ Display::youtube($source->video_id, $ev['start_sec']) }}" target="_blank" rel="noopener"
+                                <a href="{{ $source->linkAt($ev['start_sec'], $ev['quote_short'] ?? null) }}" target="_blank" rel="noopener"
                                    class="rounded bg-rose-50 px-2 py-0.5 text-rose-800 hover:underline dark:bg-rose-950 dark:text-rose-300"
-                                   title="{{ $ev['quote_short'] ?? '' }}">▶ {{ Display::mmss($ev['start_sec']) }}@if (! empty($ev['quote_short'])) 「{{ $ev['quote_short'] }}」@endif</a>
+                                   title="{{ $ev['quote_short'] ?? '' }}">{{ $source->positionLabel($ev['start_sec']) }}@if (! empty($ev['quote_short'])) 「{{ $ev['quote_short'] }}」@endif</a>
                             @endforeach
                         </div>
                     @endif

@@ -16,7 +16,7 @@ class Assessment extends Model
 {
     public const ASPECTS = ['cost' => '費用', 'risk' => 'リスク', 'benefit' => '利益'];
 
-    public const BASES = ['video' => '動画', 'web' => 'Web（一般的な目安）', 'inference' => '推定'];
+    public const BASES = ['video' => '出典', 'web' => 'Web（一般的な目安）', 'inference' => '推定'];
 
     protected function casts(): array
     {

@@ -46,7 +46,9 @@
 
 ## 2. ノード（事実レイヤ）
 
-### 2.1 `[source]` — 取り込んだ動画（`sources`）
+### 2.1 `[source]` — 取り込んだ出典（`sources`）
+
+- `kind` で種類を分けます: `youtube`（動画）、`web`（Web ページ）、`chat`（LLM とのチャット）。Web ページは本文を取得し、チャットと読めないページは人間が本文を貼り付けます（P-011、D-0037）。以下の `video_id` と字幕の説明は動画の場合です。
 
 - 1 本の YouTube 動画 = 1 行。`video_id` が一意キーで、`url` は `https://www.youtube.com/watch?v={video_id}` に正規化して保存します（`watch?v=` / `youtu.be` / `shorts` / `embed` / `live` の形を吸収）。
 - `status` は取り込みパイプラインの進行を表します: `queued → fetching → segmenting → ready`（未分析）で取り込みが終わり、「分析する」を押すと `queued → summarizing → linking → done` と進みます（失敗時 `failed`、要確認時 `needs_review`）。

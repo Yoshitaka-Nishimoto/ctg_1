@@ -36,8 +36,8 @@ class EdgeExplanation
             $edge->relation === 'mentions' && $to instanceof Concept => sprintf('要約 AI がノウハウを抽出するとき、ノウハウ「%s」が%s「%s」に言及していると判定した。', self::name($from), self::kind($to), $to->name),
             $edge->relation === 'example_of' && $to instanceof Concept => sprintf('要約 AI がノウハウを抽出するとき、ノウハウ「%s」を%s「%s」の具体例と判定した。', self::name($from), self::kind($to), $to->name),
             $edge->relation === 'prerequisite_of' && $from instanceof Concept => sprintf('要約 AI がノウハウを抽出するとき、%s「%s」がノウハウ「%s」の前提になると判定した。', self::kind($from), $from->name, self::name($to)),
-            $edge->relation === 'extracted_from' => sprintf('ノウハウ「%s」は、この動画の字幕から抽出された（根拠の時刻 %d か所）。', self::name($from), count($edge->evidence['evidence'] ?? [])),
-            $edge->relation === 'summarized_as' => '動画の字幕から要約を生成した。',
+            $edge->relation === 'extracted_from' => sprintf('ノウハウ「%s」は、この%sから抽出された（根拠 %d か所）。', self::name($from), self::content($to), count($edge->evidence['evidence'] ?? [])),
+            $edge->relation === 'summarized_as' => self::content($from).'から要約を生成した。',
             default => null,
         };
 
@@ -58,9 +58,15 @@ class EdgeExplanation
         return match (true) {
             $node instanceof Knowhow => $node->title,
             $node instanceof Concept => $node->name,
-            $node instanceof Source => (string) ($node->title ?? $node->video_id),
+            $node instanceof Source => $node->label(),
             default => '?',
         };
+    }
+
+    /** e.g. 動画の字幕 */
+    private static function content(mixed $source): string
+    {
+        return $source instanceof Source ? $source->kindLabel().($source->isYoutube() ? 'の字幕' : 'の本文') : '出典';
     }
 
     private static function kind(Concept $concept): string

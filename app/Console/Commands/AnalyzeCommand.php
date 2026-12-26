@@ -10,7 +10,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('ctg:analyze {source : Source ID}')]
-#[Description('Queue the analysis (summary, know-how, linking) of an ingested video')]
+#[Description('Queue the analysis (summary, know-how, linking) of an ingested source')]
 class AnalyzeCommand extends Command
 {
     public function handle(AnalyzeSource $analyze): int
@@ -31,7 +31,7 @@ class AnalyzeCommand extends Command
             return self::FAILURE;
         }
 
-        $this->info("Queued analysis for source #{$source->id} ({$source->video_id}).");
+        $this->info("Queued analysis for source #{$source->id} ({$source->url}).");
 
         return self::SUCCESS;
     }

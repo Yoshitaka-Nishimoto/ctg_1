@@ -16,7 +16,7 @@
     <div class="flex flex-wrap items-center gap-2">
         <span class="font-semibold">{{ $a->label() }}の予想</span>
         @if ($a->status === 'running')
-            <span class="text-zinc-500">動画と Web を調べています…</span>
+            <span class="text-zinc-500">出典と Web を調べています…</span>
         @elseif ($a->status === 'failed')
             <span class="text-red-700 dark:text-red-400">失敗しました。もう一度ボタンを押してください。</span>
         @else
@@ -42,7 +42,7 @@
                     <span>
                         @if ($item['estimate'] !== '') <strong>{{ $item['estimate'] }}</strong> — @endif{{ $item['text'] }}
                         @if ($item['basis'] === 'video' && ($seg = $segments->get($item['segment_id'])))
-                            <a href="{{ \App\Support\Display::youtube($seg->source->video_id, $seg->start_sec) }}" target="_blank" rel="noopener" class="whitespace-nowrap text-violet-700 hover:underline dark:text-violet-300">▶ {{ \App\Support\Display::mmss($seg->start_sec) }}</a>
+                            <a href="{{ $seg->source->linkAt($seg->start_sec) }}" target="_blank" rel="noopener" class="whitespace-nowrap text-violet-700 hover:underline dark:text-violet-300">{{ $seg->source->positionLabel($seg->start_sec) }}</a>
                         @elseif ($item['basis'] === 'web' && $item['source_url'])
                             <a href="{{ $item['source_url'] }}" target="_blank" rel="noopener noreferrer" class="whitespace-nowrap text-sky-700 hover:underline dark:text-sky-300">出典: {{ parse_url($item['source_url'], PHP_URL_HOST) ?: 'link' }}</a>
                         @endif
@@ -52,7 +52,7 @@
         </ul>
 
         @if (collect($a->items)->contains('basis', 'web'))
-            <p class="mt-2 text-xs text-zinc-500">Web の数値は一般的な目安で、この動画の内容ではありません。ノウハウや関係には保存されません。</p>
+            <p class="mt-2 text-xs text-zinc-500">Web の数値は一般的な目安で、この出典の内容ではありません。ノウハウや関係には保存されません。</p>
         @endif
     @endif
 </div>

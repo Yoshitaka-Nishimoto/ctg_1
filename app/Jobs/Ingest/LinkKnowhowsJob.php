@@ -210,7 +210,7 @@ class LinkKnowhowsJob implements ShouldQueue
         ];
 
         foreach ($candidates as $c) {
-            $origin = $c->same_source ? '同じ動画' : '別の動画';
+            $origin = $c->same_source ? '同じ出典' : '別の出典';
             $parts[] = sprintf("- ID %d（%s・類似度 %.2f）出典: %s\n  タイトル: %s\n  本文: %s", $c->id, $origin, $c->similarity, $c->source?->title, $c->title, Str::limit($c->body, self::BODY_CHARS));
         }
 
