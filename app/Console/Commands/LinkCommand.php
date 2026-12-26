@@ -33,8 +33,15 @@ class LinkCommand extends Command
         }
 
         foreach ($sources as $source) {
-            if (in_array($source->status, ['queued', 'fetching', 'segmenting', 'summarizing', 'linking'], true)) {
-                $this->warn("Skipped source #{$source->id}: ingestion is still running ({$source->status}).");
+            if ($source->isRunning()) {
+                $this->warn("Skipped source #{$source->id}: a job is still running ({$source->status}).");
+
+                continue;
+            }
+
+            // Linking ends as "done", which would hide that the video still waits for its analysis.
+            if ($source->status === 'ready') {
+                $this->warn("Skipped source #{$source->id}: not analyzed yet. Run ctg:analyze {$source->id}.");
 
                 continue;
             }

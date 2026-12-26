@@ -49,7 +49,7 @@
 ### 2.1 `[source]` — 取り込んだ動画（`sources`）
 
 - 1 本の YouTube 動画 = 1 行。`video_id` が一意キーで、`url` は `https://www.youtube.com/watch?v={video_id}` に正規化して保存します（`watch?v=` / `youtu.be` / `shorts` / `embed` / `live` の形を吸収）。
-- `status` は取り込みパイプラインの進行を表します: `queued → fetching → segmenting → summarizing → linking → done`（失敗時 `failed`、要確認時 `needs_review`）。
+- `status` は取り込みパイプラインの進行を表します: `queued → fetching → segmenting → ready`（未分析）で取り込みが終わり、「分析する」を押すと `queued → summarizing → linking → done` と進みます（失敗時 `failed`、要確認時 `needs_review`）。
 - `transcript_kind` は採用した字幕の種類（`manual` / `auto` / `asr` / `none`）、`language` は採用した言語です。どれを選んだかの理由は `transcript.select_track` の trace に残ります（ポリシー P-001）。
 - 同じ `video_id` の再取り込みは明示指定したときだけ行います（P-008）。
 
@@ -215,6 +215,7 @@ AI の判断が `needs_review` になると、`/review` 画面に出ます。人
 | 1 | URL 受付 | `sources` に A（`status=queued`） | `ingest.accept` |
 | 2 | `FetchTranscriptJob` | A の字幕トラックを選ぶ（手動 ja を優先） | `transcript.select_track` |
 | 3 | `SegmentAndEmbedJob` | `transcript_segments` を作り埋め込む（`has` = 外部キー） | — |
+| | 「分析する」を押す | `status=ready`（未分析）から分析を始める | `analysis.accept` |
 | 4 | `SummarizeJob`（`VideoSummarizer`） | `summaries` 1 件、`knowhows` K1〜K5、`concepts` C1〜C3。エッジ `A→Summary(summarized_as)`、`K1..K5→A(extracted_from)`、`K1→C1(mentions)` など | `summary.generate`、`knowhow.extract`（各エッジの `decision_trace_id` がこれを指す） |
 | 5 | `LinkKnowhowsJob` | 候補が無い（他の動画が無い）ので、ノウハウ間のエッジは作られない | — |
 | 6 | | `status=done` | |

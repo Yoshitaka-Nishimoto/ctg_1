@@ -11,7 +11,7 @@ use InvalidArgumentException;
 #[Signature('ctg:ingest
     {url : YouTube URL (watch?v= / youtu.be / shorts / embed / live)}
     {--reingest : Ingest again even if the video is already stored (P-008)}')]
-#[Description('Queue a YouTube video for ingestion into the context graph')]
+#[Description('Queue a YouTube video for ingestion (transcript only; analyze it with ctg:analyze)')]
 class IngestCommand extends Command
 {
     public function handle(IngestYoutubeUrl $ingest): int
@@ -30,7 +30,7 @@ class IngestCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->info("Queued source #{$source->id} ({$source->video_id}). Run a worker: sail artisan queue:work --tries=3 --timeout=600");
+        $this->info("Queued source #{$source->id} ({$source->video_id}). When its status is \"ready\", run: sail artisan ctg:analyze {$source->id}");
 
         return self::SUCCESS;
     }

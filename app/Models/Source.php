@@ -14,7 +14,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Unguarded]
 class Source extends Model
 {
-    public const STATUSES = ['queued', 'fetching', 'segmenting', 'summarizing', 'linking', 'done', 'failed', 'needs_review'];
+    /** `ready`: ingested, waiting for a human to start the analysis (D-0036). */
+    public const STATUSES = ['queued', 'fetching', 'segmenting', 'ready', 'summarizing', 'linking', 'done', 'failed', 'needs_review'];
+
+    /** A job is queued or running for the video. */
+    public const RUNNING_STATUSES = ['queued', 'fetching', 'segmenting', 'summarizing', 'linking'];
 
     protected function casts(): array
     {
@@ -48,6 +52,17 @@ class Source extends Model
     public function submitter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    public function isRunning(): bool
+    {
+        return in_array($this->status, self::RUNNING_STATUSES, true);
+    }
+
+    /** Whether ingest finished: segments exist and every one is embedded. */
+    public function hasUsableTranscript(): bool
+    {
+        return $this->segments()->exists() && $this->segments()->whereNull('embedding')->doesntExist();
     }
 
     /** YouTube link to a given second (P-007: send users to the original video). */

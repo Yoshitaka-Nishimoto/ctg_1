@@ -73,7 +73,7 @@
 | duration_sec | int null | |
 | language | varchar(16) null | 採用した字幕言語 |
 | transcript_kind | varchar(16) null | `manual` / `auto` / `asr`（音声文字起こし）/ `none` |
-| status | varchar(24) | `queued, fetching, segmenting, summarizing, linking, done, failed, needs_review` |
+| status | varchar(24) | `queued, fetching, segmenting, ready, summarizing, linking, done, failed, needs_review` |
 | error | text null | |
 | metadata | jsonb | yt-dlp の JSON から必要項目のみ |
 | submitted_by | bigint null | users.id |
@@ -197,6 +197,7 @@
 | action | いつ | actor |
 |---|---|---|
 | ingest.accept / ingest.skip_duplicate | URL 受付時 | job |
+| analysis.accept | 「分析する」「再分析する」の受付時（D-0036） | job |
 | transcript.select_track | 字幕トラック選択時（言語・手動/自動） | job |
 | transcript.fallback_asr | 字幕なしで音声文字起こしに切替時 | job |
 | summary.generate | 要約生成時（モデル・プロンプト版） | agent |
@@ -230,6 +231,8 @@ erDiagram
 
 ### 4.1 取り込みパイプライン（キュー: `Bus::chain`）
 
+取り込み（字幕の取得・分割・埋め込み）と分析（要約・ノウハウ抽出・関係付け）は別のチェーンで、分析は人間が「分析する」を押したときだけ始まる（D-0036）。
+
 ```mermaid
 flowchart TD
     A[URL 入力 Livewire] --> B{URL 正規化 / video_id 抽出}
@@ -243,7 +246,8 @@ flowchart TD
     E1 -->|いいえ| F1[status=failed + 理由 / 説明文のみで要約は行わない]
     E --> F[SegmentAndEmbedJob: 時刻付きチャンク化 + 埋め込み]
     E2 --> F
-    F --> G[SummarizeJob: VideoSummarizer エージェント 構造化出力]
+    F --> R[status=ready（未分析）]
+    R -->|人間が「分析する」 / trace: analysis.accept| G[SummarizeJob: VideoSummarizer エージェント 構造化出力]
     G --> H[summaries, knowhows, concepts, edges 保存 / trace: summary.generate, knowhow.extract]
     H --> I[LinkKnowhowsJob: 類似検索 + 前例検索 → KnowhowLinker エージェント]
     I -->|確信度 ≥ 閾値 かつ ポリシー上自動可| J[edges 作成 trace outcome=applied]
@@ -750,3 +754,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: `trace init --yes`（Max になり、tweakcc と strict が有効になる。手順書が避けるよう指示）。グローバル設定への登録（Windows 側から読まれない）。
 - 影響: `.mcp.json`・`.traceignore`（新規）、`.gitignore`。graphify は変更していない。
 
+### D-0036: 取り込みと分析を分け、分析は「分析する」ボタンで始める
+- 日付 / 判断者: 2026-12-26 / human（分離の指示）+ Claude（分け方）
+- 文脈: 「取り込む」を押すと要約・ノウハウ抽出・関係付けまで一度に進んでいた。人間が、`video_manager` と同じように、要約と分析を別のボタンにするよう指示した。
+- 決定:
+  1. チェーンを 2 つに分けた。取り込み（`IngestYoutubeUrl`）は `FetchTranscriptJob` → `SegmentAndEmbedJob`、分析（`AnalyzeSource`、新規）は `SummarizeJob` → `LinkKnowhowsJob`。
+  2. 取り込みが終わった状態として `sources.status` に `ready`（画面では「未分析」）を加えた。列は文字列なので、マイグレーションは要らない。
+  3. ボタンは、取り込み一覧（未分析と、字幕がそろっている失敗の動画）と動画の詳細画面に置いた。分析済みの動画は詳細画面で「再分析する」になり、要約は新しい版になる（P-008）。
+  4. 処理中の動画と、字幕の埋め込みがそろっていない動画の分析は断る。受付は `analysis.accept` として記録する。
+  5. コマンドも分けた。`ctg:ingest` は取り込みまで、`ctg:analyze` が分析。`ctg:link` は未分析の動画を飛ばす（完了扱いになり、未分析だと分からなくなるため）。
+- 却下した案: 埋め込みも分析に移す案（字幕の埋め込みは質問応答の検索にも使う。取り込みだけの動画も検索できるほうがよい）。取り込み時に「続けて分析する」を選べるようにする案（指示になく、ボタンを分ける意図が薄れる）。video_manager のように分析の版ごとのテーブルを作る案（`summaries.version` で足りる）。
+- 影響: §3.1、§3.3、§4.1、`AnalyzeSource`・`AnalyzeCommand`（新規）、`IngestYoutubeUrl`、`SegmentAndEmbedJob`、`IngestCommand`、`LinkCommand`、`Source`、`Display`、取り込み画面、動画の詳細画面、`docs/`、CLAUDE.md。
+- 前例参照: D-0018、D-0031（再分析の前後の重複にも P-010 が当てはまる）。

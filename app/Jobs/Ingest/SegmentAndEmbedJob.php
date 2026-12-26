@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\File;
 
 /**
  * Step 2: time-coded chunks + embeddings (contextGraph.md §4.3).
+ * Last step of ingest: the video then waits for its analysis (D-0036).
  */
 class SegmentAndEmbedJob implements ShouldQueue
 {
@@ -48,5 +49,7 @@ class SegmentAndEmbedJob implements ShouldQueue
 
             $chunk->values()->each(fn (TranscriptSegment $s, int $i) => $s->update(['embedding' => $vectors[$i]]));
         });
+
+        $source->update(['status' => 'ready']);
     }
 }

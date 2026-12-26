@@ -3,9 +3,7 @@
 namespace App\Actions;
 
 use App\Jobs\Ingest\FetchTranscriptJob;
-use App\Jobs\Ingest\LinkKnowhowsJob;
 use App\Jobs\Ingest\SegmentAndEmbedJob;
-use App\Jobs\Ingest\SummarizeJob;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\ContextGraph\DecisionRecorder;
@@ -14,7 +12,8 @@ use Illuminate\Support\Facades\Bus;
 use Throwable;
 
 /**
- * Accepts a YouTube URL and starts the ingest chain (contextGraph.md §4.1).
+ * Accepts a YouTube URL and starts the ingest chain (contextGraph.md §4.1): transcript and
+ * segments only. The analysis is started separately by AnalyzeSource (D-0036).
  *
  * - Invalid URL: InvalidArgumentException (validation error for the UI).
  * - Known video_id: ingest.skip_duplicate, unless re-ingest is requested (P-008).
@@ -70,7 +69,7 @@ class IngestYoutubeUrl
             actorId: self::class,
             subject: $source,
             rationale: $existing
-                ? "再取り込みが明示指定されたため、動画 {$videoId} を再度取り込む。要約は新しい版として保存する（P-008）。"
+                ? "再取り込みが明示指定されたため、動画 {$videoId} の字幕を再度取り込む。要約は、次の分析で新しい版として保存する（P-008）。"
                 : "新しい動画 {$videoId} として受け付けた。",
             outcome: 'applied',
             inputs: ['url' => $url, 'canonical_url' => $canonical, 'video_id' => $videoId, 'reingest' => (bool) $existing, 'submitted_by' => $user?->id],
@@ -82,8 +81,6 @@ class IngestYoutubeUrl
         Bus::chain([
             new FetchTranscriptJob($source),
             new SegmentAndEmbedJob($source),
-            new SummarizeJob($source),
-            new LinkKnowhowsJob($source),
         ])->catch(function (Throwable $e) use ($sourceId) {
             Source::whereKey($sourceId)->update([
                 'status' => 'failed',

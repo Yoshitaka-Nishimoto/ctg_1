@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\Knowhow;
 use App\Models\TranscriptSegment;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -15,6 +17,7 @@ class Display
         'queued' => '待機中',
         'fetching' => '字幕取得中',
         'segmenting' => '分割・埋め込み中',
+        'ready' => '未分析',
         'summarizing' => '要約中',
         'linking' => '関係付け中',
         'done' => '完了',
@@ -53,7 +56,7 @@ class Display
     {
         return $value === null
             ? ''
-            : \Illuminate\Support\Carbon::instance($value)->setTimezone(config('ctg.display_timezone'))->format($format);
+            : Carbon::instance($value)->setTimezone(config('ctg.display_timezone'))->format($format);
     }
 
     /** Know-how ids written in AI text, e.g. "ID 8", "（ID 12）", "ID: 3". */
@@ -71,7 +74,7 @@ class Display
      * Escape $text and turn each known "ID n" into a link with a hover card
      * showing that know-how's title and body.
      *
-     * @param  Collection<int, \App\Models\Knowhow>  $knowhows  keyed by id
+     * @param  Collection<int, Knowhow>  $knowhows  keyed by id
      */
     public static function withKnowhowTooltips(?string $text, Collection $knowhows): string
     {

@@ -4,9 +4,7 @@ namespace Tests\Feature;
 
 use App\Actions\IngestYoutubeUrl;
 use App\Jobs\Ingest\FetchTranscriptJob;
-use App\Jobs\Ingest\LinkKnowhowsJob;
 use App\Jobs\Ingest\SegmentAndEmbedJob;
-use App\Jobs\Ingest\SummarizeJob;
 use App\Models\DecisionTrace;
 use App\Models\Source;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,7 +17,8 @@ class IngestYoutubeUrlTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const CHAIN = [FetchTranscriptJob::class, SegmentAndEmbedJob::class, SummarizeJob::class, LinkKnowhowsJob::class];
+    /** Transcript only: the analysis starts separately (D-0036). */
+    private const CHAIN = [FetchTranscriptJob::class, SegmentAndEmbedJob::class];
 
     protected function setUp(): void
     {

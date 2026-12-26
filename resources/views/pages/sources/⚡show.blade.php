@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\AnalyzeSource;
 use App\Models\Assessment;
 use App\Models\GraphEdge;
 use App\Models\Knowhow;
@@ -22,6 +23,20 @@ new #[Title('動画の詳細')] class extends Component
     public function mount(Source $source): void
     {
         $this->source = $source->load('currentSummary');
+    }
+
+    /** Start the summary, know-how extraction and linking; again = a new version (D-0036, P-008). */
+    public function analyze(): void
+    {
+        $this->resetErrorBag('analyze');
+
+        try {
+            app(AnalyzeSource::class)($this->source, auth()->user());
+        } catch (DomainException $e) {
+            $this->addError('analyze', $e->getMessage());
+        }
+
+        $this->source->refresh();
     }
 
     /** Ask Gemini for a cost / risk / benefit estimate of this video (D-0029). */
@@ -126,6 +141,26 @@ new #[Title('動画の詳細')] class extends Component
             </a>
         @endif
     </header>
+
+    {{-- Poll only while a job is running for this video. --}}
+    <section @if ($source->isRunning()) wire:poll.3s @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <div class="flex items-center justify-between gap-4">
+            <h2 class="text-lg font-semibold">分析 <span class="text-xs font-normal text-zinc-500">{{ Display::status($source->status) }}</span></h2>
+            <button type="button" wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze" @disabled($source->isRunning())
+                    class="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+                {{ $source->currentSummary ? '再分析する' : '分析する' }}
+            </button>
+        </div>
+        <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            @if ($source->currentSummary)
+                再分析すると、要約は新しい版になり、ノウハウも抽出し直します。
+            @else
+                まだ分析していません。「分析する」を押すと、要約・ノウハウの抽出・関係付けを行います。
+            @endif
+        </p>
+        @if ($source->error) <p class="mt-1 text-sm text-red-600">{{ $source->error }}</p> @endif
+        @error('analyze') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+    </section>
 
     @if ($summary = $source->currentSummary)
         <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
