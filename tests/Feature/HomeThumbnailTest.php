@@ -7,7 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
 
-/** The ingest list shows each video's YouTube thumbnail, linked like its title. */
+/** The ingest list and the video page show the video's YouTube thumbnail. */
 class HomeThumbnailTest extends TestCase
 {
     use RefreshDatabase;
@@ -29,5 +29,13 @@ class HomeThumbnailTest extends TestCase
             ->assertSeeHtml('src="https://i.ytimg.com/vi/thumb00002/hqdefault.jpg"')
             ->assertSeeHtml('href="'.route('sources.show', $done).'"')
             ->assertSeeHtml('href="https://www.youtube.com/watch?v=thumb00002"');
+    }
+
+    public function test_video_page_shows_the_thumbnail(): void
+    {
+        $source = Source::create(['url' => 'https://www.youtube.com/watch?v=thumb00003', 'video_id' => 'thumb00003', 'title' => '未分析', 'status' => 'ready']);
+
+        Livewire::test('pages::sources.show', ['source' => $source])
+            ->assertSeeHtml('src="https://i.ytimg.com/vi/thumb00003/hqdefault.jpg"');
     }
 }

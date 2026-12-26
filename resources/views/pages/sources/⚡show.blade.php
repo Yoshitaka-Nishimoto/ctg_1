@@ -144,22 +144,32 @@ new #[Title('動画の詳細')] class extends Component
 
     {{-- Poll only while a job is running for this video. --}}
     <section @if ($source->isRunning()) wire:poll.3s @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-        <div class="flex items-center justify-between gap-4">
-            <h2 class="text-lg font-semibold">分析 <span class="text-xs font-normal text-zinc-500">{{ Display::status($source->status) }}</span></h2>
-            <button type="button" wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze" @disabled($source->isRunning())
-                    class="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
-                {{ $source->currentSummary ? '再分析する' : '分析する' }}
-            </button>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
+            {{-- Same thumbnail as the ingest list, linked to the video. --}}
+            <a href="{{ $source->url }}" target="_blank" rel="noopener"
+               class="block w-40 shrink-0 overflow-hidden rounded-md bg-zinc-100 dark:bg-zinc-800">
+                <img src="{{ $source->thumbnailUrl() }}" alt="「{{ $source->title ?? $source->video_id }}」のサムネイル"
+                     width="160" height="90" class="aspect-video w-full object-cover">
+            </a>
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-4">
+                    <h2 class="text-lg font-semibold">分析 <span class="text-xs font-normal text-zinc-500">{{ Display::status($source->status) }}</span></h2>
+                    <button type="button" wire:click="analyze" wire:loading.attr="disabled" wire:target="analyze" @disabled($source->isRunning())
+                            class="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+                        {{ $source->currentSummary ? '再分析する' : '分析する' }}
+                    </button>
+                </div>
+                <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                    @if ($source->currentSummary)
+                        再分析すると、要約は新しい版になり、ノウハウも抽出し直します。
+                    @else
+                        まだ分析していません。「分析する」を押すと、要約・ノウハウの抽出・関係付けを行います。
+                    @endif
+                </p>
+                @if ($source->error) <p class="mt-1 text-sm text-red-600">{{ $source->error }}</p> @endif
+                @error('analyze') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+            </div>
         </div>
-        <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            @if ($source->currentSummary)
-                再分析すると、要約は新しい版になり、ノウハウも抽出し直します。
-            @else
-                まだ分析していません。「分析する」を押すと、要約・ノウハウの抽出・関係付けを行います。
-            @endif
-        </p>
-        @if ($source->error) <p class="mt-1 text-sm text-red-600">{{ $source->error }}</p> @endif
-        @error('analyze') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
     </section>
 
     @if ($summary = $source->currentSummary)
