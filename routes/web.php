@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\OkfExportController;
 use Illuminate\Support\Facades\Route;
 
 // Fortify registers /register, /login, /logout, etc. (D-0015).
@@ -8,8 +9,10 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('auth')->group(function () {
     Route::livewire('/', 'pages::home')->name('home');
     Route::livewire('/sources/{source}', 'pages::sources.show')->name('sources.show');
+    Route::get('/sources/{source}/okf', [OkfExportController::class, 'source'])->name('sources.okf');
     Route::livewire('/knowhows', 'pages::knowhows.index')->name('knowhows.index');
     Route::livewire('/knowhows/{knowhow}', 'pages::knowhows.show')->name('knowhows.show');
+    Route::get('/knowhows/{knowhow}/okf', [OkfExportController::class, 'knowhow'])->name('knowhows.okf');
     Route::livewire('/review', 'pages::review')->name('review');
     Route::livewire('/relations', 'pages::relations')->name('relations');
     Route::livewire('/ask', 'pages::ask')->name('ask');

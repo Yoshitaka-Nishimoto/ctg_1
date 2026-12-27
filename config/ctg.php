@@ -70,6 +70,13 @@ return [
         'poe.com' => 'Poe',
     ],
 
+    // D-0038: OKF (Open Knowledge Format v0.3) export settings (DB remains the single source of truth).
+    'okf' => [
+        'format_version' => '0.3',
+        'export_path' => env('CTG_OKF_EXPORT_PATH', storage_path('app/private/okf')),
+        'default_stale_days' => (int) env('CTG_OKF_STALE_DAYS', 180),
+    ],
+
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none

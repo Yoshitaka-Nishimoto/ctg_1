@@ -57,6 +57,12 @@ Windows 11 ブラウザ ── http://ctg1.localhost:8080 ──▶ [WSL Ubuntu 
 | ctg_1 PostgreSQL | **5433**（`FORWARD_DB_PORT`） |
 | Vite dev | **5174**（5173 は既存 Sail が使用） |
 
+### 0.6 OKF（Open Knowledge Format）との併用方針（第 1 段階実装済み・第 2〜4 段階は未実装）
+ctg_1 に蓄積した知見や判断根拠を人間や複数の AI Agent（Claude Code、Codex 等）と共有・移植するための仕組みとして、**OKF（Open Knowledge Format、YAML frontmatter + Markdown）** を組み合わせる方針を採ります（`/sources/14` の検討内容、D-0038。詳細は `§12` および `docs/prodact_ctg.md` §8）。
+
+- **DB を置き換えず併用する**: 既存の PostgreSQL・pgvector・ノード/エッジテーブルは廃止せず、整合性・履歴・集計・意味検索・関係性管理は DB 側が担い、OKF は可読性・共有・移植性の層を担います。
+- **DB を正本として段階的に導入する**: 最初からファイル正本・双方向同期は行わず、既存システムを壊さない **OKF Export** から始め、Import・検証 → 品質・鮮度管理 → 予測と実績の比較による継続的学習へと 4 段階で拡張します。
+
 ---
 
 ## 1. 事前確認【人間】
@@ -309,6 +315,7 @@ cd /home/user/ctg_1
 ./vendor/bin/sail npm run build  # 本番相当ビルド
 ./vendor/bin/sail test           # テスト
 ./vendor/bin/sail artisan boost:update   # Laravel Boost のガイドラインとスキルを更新（パッケージ更新後）
+./vendor/bin/sail artisan ctg:export-okf --all   # OKF v0.3 形式で出力（storage/app/private/okf/、D-0038）
 trace index .                    # コード索引を手動で更新（通常は trace の起動中に自動で更新される）
 ```
 
@@ -341,6 +348,7 @@ trace index .                    # コード索引を手動で更新（通常は
 - Laravel Boost の文書検索（`search-docs`）は、検索語と、使っているパッケージの名前・メジャーバージョンを Laravel のサーバーに送ります。
 - trace-mcp の索引は手元（`~/.trace/index/`）に作られます。`.env` などの機密ファイルや DB のダンプは `.traceignore` で対象外にしてください。検索結果として返されたコードは、Claude Code を通じてモデルに送られます。
 - trace-mcp の索引は主にコードが対象です。文書どうしの食い違いは検出しないので、設計を変えたときは `contextGraph.md` §9 と `docs/` を読み比べてください。
+- 将来的に OKF（Open Knowledge Format）を導入する場合も、正本は PostgreSQL とします。OKF ファイル単体には外部キー制約やトランザクションが無いため、DB や Embedding との不整合を防ぐには必ず Laravel の検証・同期サービス層を通してください（詳細は `§12`）。
 ## 10. graphify から trace-mcp への移行
 
 > ctg_1 では 2026-12-24 に実施済みです（`contextGraph.md` の D-0033、`codebase_analysis.md` の A-0001）。新しい環境では graphify を入れないので、前半の撤去は不要です。
@@ -533,3 +541,38 @@ git diff CLAUDE.md      # 末尾の Boost のブロックの外側が変わっ�
 5. `.gitignore` を確認する。除外するのは `boost.json` と `.claude/skills/` です。`CLAUDE.md` と `.mcp.json` は除外しません。
 
 6. Claude Code を開き直して `laravel-boost` を承認し、`/mcp` だけを入力して接続を確認する
+
+---
+
+## 12. OKF（Open Knowledge Format）の段階的導入方針（第 1 段階実装済み）
+
+> `/sources/14` の検討内容に基づき、**第 1 段階（OKF Export）は実装済み（D-0038）** です。第 2〜4 段階は未実装であり、着手時は `contextGraph.md` と §9「開発判断ログ」に設計判断を記録してから進めます。テーブルやグラフとの対応の詳細は `docs/prodact_ctg.md` §8 を参照してください。
+
+### 12.1 基本方針と役割分担
+OKF（Open Knowledge Format、v0.3）は、YAML frontmatter と Markdown 本文で構成される「知識を記述・交換するためのオープン仕様」であり、**データベースの代替技術ではありません**。ctg_1 では既存の PostgreSQL・pgvector・ノード/エッジテーブルを置き換えずに併用し、次のように役割を分担します。
+
+| 層 / 技術 | 担当する役割 |
+|---|---|
+| **PostgreSQL（正本）** | 整合性（外部キー制約・トランザクション）、履歴、集計、予測と実行結果の比較蓄積 |
+| **pgvector** | 埋め込みベクトルによる高速な意味検索 |
+| **ノード / エッジ・判断レイヤ** | 因果・関係性種別の厳密な管理、判断の痕跡（`decision_traces`）と前例の追跡 |
+| **OKF（YAML + Markdown）** | 人間と複数 AI Agent（Claude Code、Codex 等）が直接参照できる可読性・共有・移植性 |
+
+### 12.2 OKF v0.3 の活用とサービス層の必要性
+- **検証・鮮度属性と独自拡張**: OKF v0.3 の標準属性（`sources`、`verified`、`stale_after` 等）で出典・検証状態・鮮度を表し、`x-ctg-` などの独自拡張プレフィックス（`x-` 項目）にリスク・コスト・期待効果や判断根拠・関係性種別を構造化して記述します。これにより、人間と AI 双方の可読性と DB 側でのパース・数値集計を両立させます。
+- **検証・同期サービス層の設置**: ファイル単体では外部キー制約やトランザクションが無く、ファイル数の増加に伴う検索劣化、リンク不整合、Embedding の再生成漏れ、AI Agent の直接編集による不整合が起きやすくなります。そのため、Laravel 側に **解析・属性バリデーション・リンク検証・DB/Embedding 同期・Agent 書き換え管理** を担うサービス層を設けます。
+- **モデル再学習に頼らない継続的学習**: リスク・コスト・期待効果の予測値と実際の実行結果を PostgreSQL 上で紐づけて比較・蓄積し、乖離をもとに外部知識（OKF / ノウハウ）と評価ルールを改善することで、LLM 自体の再学習を行わずに説明可能性を保った継続的学習を目指します。
+
+### 12.3 段階的導入ロードマップ（4 段階）
+最初から双方向同期やファイル正本化を行うと開発負担と不整合リスクが高まるため、既存の ctg_1 を壊さず検索性能も維持できる **「DB を正本として OKF に出力する方式」** から段階的に導入します。
+
+| 段階 | 内容 | 狙い・主な構成要素 |
+|---|---|---|
+| **第 1 段階: OKF Export（実装済み・D-0038）** | PostgreSQL を正本としたまま、ノウハウ・要約・関係性・判断根拠を OKF（YAML + Markdown）へ出力する | `ctg:export-okf` コマンドと詳細画面の「OKF 出力 / ダウンロード」から `storage/app/private/okf/` へ出力（`.gitignore` 対象） |
+| **第 2 段階: OKF Import・検証** | OKF ファイルを取り込み、Laravel サービス層で解析・検証して DB に反映する | YAML/Markdown パーサ、属性バリデーション、リンク解析、ノード・エッジ・Embedding の生成・同期、Agent 書き換え管理 |
+| **第 3 段階: 品質・鮮度管理** | OKF の `sources`・`verified`・`stale_after` 属性を運用に組み込む | 未検証の知見や鮮度切れの検出、再確認・レビューのトリガー化 |
+| **第 4 段階: 意思決定の学習** | 予測値（リスク・コスト・期待効果）と実行結果を DB で比較・蓄積する | 予測と実績の乖離から外部知識と評価ルールを継続的に改善する学習サイクルの構築 |
+
+### 12.4 導入を進める際の注意
+- **正本は常に PostgreSQL に置く**: 第 1〜2 段階を通じて、検索・集計・整合性チェックの基準は DB とし、OKF は交換・共有・編集インタフェースとして位置づけます。
+- **実装時の手順**: 各段階を実装する際は `contextGraph.md` に詳細仕様（出力先ディレクトリ、YAML スキーマ、`x-ctg-` 項目の定義、Artisan コマンドやサービス層の構成）を追記し、開発判断ログ（D-番号）を残してからマイグレーション・サービス実装・テストを行います。

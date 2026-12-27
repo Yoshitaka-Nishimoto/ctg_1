@@ -21,12 +21,14 @@
 /storage/*.key
 /storage/pail
 /vendor
+/video-10s
 _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
 
 storage/app/private/yt/
+storage/app/private/okf/
 .envbak
 .env.*.bak
 .env.bak*

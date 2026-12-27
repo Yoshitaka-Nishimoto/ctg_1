@@ -9,6 +9,7 @@ use App\Models\Source;
 use App\Models\TranscriptSegment;
 use App\Services\ContextGraph\ImpactAssessmentService;
 use App\Services\ContextGraph\ReviewService;
+use App\Services\Okf\OkfExporter;
 use App\Services\Web\WebPageClient;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
@@ -25,6 +26,8 @@ new #[Title('取り込み詳細')] class extends Component
     public string $pastedTitle = '';
 
     public string $pastedText = '';
+
+    public ?string $okfNotice = null;
 
     public function mount(Source $source): void
     {
@@ -44,6 +47,19 @@ new #[Title('取り込み詳細')] class extends Component
         }
 
         $this->source->refresh();
+    }
+
+    /** Export this source and its active know-hows as OKF v0.3 files (D-0038). */
+    public function exportOkf(): void
+    {
+        $exporter = app(OkfExporter::class);
+        $result = $exporter->exportSource($this->source, includeKnowhows: true);
+
+        $this->okfNotice = sprintf(
+            'OKF を出力しました（出典 1 件・ノウハウ %d 件: %s）。',
+            count($result['knowhows']),
+            $exporter->relativePathForSource($this->source),
+        );
     }
 
     /** Start the summary, know-how extraction and linking; again = a new version (D-0036, P-008). */
@@ -161,6 +177,19 @@ new #[Title('取り込み詳細')] class extends Component
             @endif
             · <a href="{{ $source->url }}" target="_blank" rel="noopener" class="text-sky-700 hover:underline dark:text-sky-400">{{ $source->isYoutube() ? 'YouTube で見る' : '元のページを開く' }}</a>
         </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" wire:click="exportOkf" wire:loading.attr="disabled" wire:target="exportOkf"
+                    class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                OKF 出力
+            </button>
+            <a href="{{ route('sources.okf', $source) }}"
+               class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                OKF ダウンロード
+            </a>
+        </div>
+        @if ($okfNotice)
+            <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $okfNotice }}</p>
+        @endif
         @if ($this->pendingCount > 0)
             <a href="{{ route('review') }}" wire:navigate class="mt-3 inline-block rounded-lg bg-amber-50 px-3 py-1.5 text-sm text-amber-800 hover:underline dark:bg-amber-950 dark:text-amber-300">
                 このノウハウに、レビュー待ちの判断が {{ $this->pendingCount }} 件あります →

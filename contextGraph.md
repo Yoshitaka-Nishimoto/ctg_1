@@ -338,6 +338,20 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 4. 回答エージェントは、**根拠 ID と動画リンク（`&t=秒s`）を必ず付け**、根拠がなければ「保存済みのノウハウからは答えられない」と答える。
 5. `answer.generate` に、使った根拠 ID を記録する。
 
+### 4.8 OKF Export（第 1 段階、D-0038）
+
+PostgreSQL を正本（Single Source of Truth）としたまま、人間や複数の AI Agent（Claude Code、Codex 等）が直接参照・共有できる **OKF（Open Knowledge Format、v0.3）** 形式（YAML frontmatter + Markdown 本文）へ出力する。
+
+- **出力先**: `config('ctg.okf.export_path')`（既定は `storage/app/private/okf/`。`.gitignore` 対象で、DB からいつでも再生成する）。
+- **ファイル構成**:
+  - `sources/source-{id}.okf.md`: 出典 1 件 = 1 ファイル（要約・重要な論点・抽出ノウハウ一覧・出典単位の費用/リスク/利益予想・出典に関する判断の記録）。
+  - `knowhows/knowhow-{id}.okf.md`: ノウハウ 1 件 = 1 ファイル（本文・根拠リンク・関連概念・関連ノウハウとエッジの判断理由・判断の記録・レビュー時の予想）。
+  - `INDEX.md`: `--all` 出力時に生成する一覧インデックス。
+- **OKF v0.3 標準属性と `x-ctg-` 独自拡張**:
+  - 標準属性: `okf`（`0.3`）、`id`（`ctg:source:{id}` / `ctg:knowhow:{id}`）、`type`、`title`、`sources`（出典・根拠リンク。P-007 に従い字幕全文は出さず短い引用とリンクのみ）、`verified`（人間の裁定・追加判断が紐付く場合は `true`、AI 抽出のみは `false`）、`stale_after`（既定 180 日後の日付）、`updated_at`。
+  - `x-ctg-` 独自拡張: `x-ctg-id`, `x-ctg-status`, `x-ctg-confidence`, `x-ctg-concepts`, `x-ctg-relations`（エッジの向き・種別・`decision_trace_id`・判断理由）, `x-ctg-decisions`（関連する `decision_traces`）, `x-ctg-assessments`（`assessments` の最新結果）など。
+- **実行手段**: Artisan コマンド `ctg:export-okf`（`--all` / `--source=` / `--knowhow=` / `--include-inactive` / `--dir=`）と、詳細画面（`/sources/{source}`・`/knowhows/{knowhow}`）からの「OKF 出力」「OKF ダウンロード」。DB への書き込みや `decision_traces` の追記は行わない（読み取り専用の射影）。
+
 ---
 
 ## 5. ポリシー（`config/ctg.php` で値を管理）
@@ -795,3 +809,16 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 制約: PDF は取得できない（貼り付けは可）。200 で返るログイン画面は、本文として取り込まれることがある。そのときは詳細画面で本文を貼り付け直す。DNS の応答が確認と接続の間で変わる攻撃までは防いでいない。
 - 影響: §3.1、§3.3、§4.1〜§4.4、P-011、`sources` のマイグレーション、`IngestUrl`・`PasteSourceText`・`FetchPageJob`・`IngestPipeline`・`TextLineSplitter`・`app/Services/Web/`、`Source`、`Display`、プロンプト、各画面、`config/ctg.php`、CLAUDE.md、`docs/`。
 - 前例参照: D-0036、D-0020（語彙）、P-007。
+
+### D-0038: OKF（Open Knowledge Format v0.3）の導入を、DB 正本の OKF Export（第 1 段階）から始める
+- 日付 / 判断者: 2026-12-27 / human（方針・範囲・出力先・粒度を選択）+ agent（設計・実装）
+- 文脈: `/sources/14` の検討に基づき、PostgreSQL + pgvector のコンテキストグラフを置き換えずに、人間と複数 AI Agent（Claude Code・Codex 等）が参照・共有できる OKF（YAML frontmatter + Markdown）を段階導入する。最初から双方向同期やファイル正本化を行うと不整合リスクが高いため、第 1 段階として OKF Export から着手する。
+- 決定:
+  1. **DB を正本とし、OKF は読み取り専用の出力物とする。** 出力先は `storage/app/private/okf/`（`config('ctg.okf.export_path')`、`.gitignore` 対象）。再生成前提のため DB のデータを壊さず、`decision_traces` も増やさない。
+  2. **ファイル粒度は `sources/source-{id}.okf.md` + `knowhows/knowhow-{id}.okf.md`（全件出力時は `INDEX.md` も生成）** とする。相互に相対リンクで辿れるようにする。
+  3. **YAML frontmatter は依存を増やさず自前の `App\Services\Okf\YamlFrontmatter` で生成する。** `composer.json` の本番依存を追加しないため（`symfony/yaml` は dev 依存経由のため、PHPUnit テスト側でのパース検証に使う）。
+  4. **OKF v0.3 標準属性（`okf`, `id`, `type`, `title`, `sources`, `verified`, `stale_after`, `updated_at`）と `x-ctg-` 独自拡張** を出力する。`verified` は人間による裁定・関係追加の有無で判定し、AI 抽出のみは `false` にする。根拠は P-007 に従い、字幕全文ではなく位置リンクと短い引用（`quote_short`）のみを出力する。
+  5. **実行手段は Artisan コマンド（`ctg:export-okf`）と詳細画面（`/sources/{source}`・`/knowhows/{knowhow}`）の「OKF 出力」「OKF ダウンロード」の両方** を用意する。ダウンロードルートは既存画面と同じく `auth` ミドルウェアで保護する（D-0019）。
+- 却下した案: 第 1 段階と第 2 段階（Import・検証・同期）を一度に実装する案（スキーマ検証・同期衝突の設計が重くなり、Export 単独の検証が遅れる）。リポジトリ直下の `okf/` に出力して Git 管理する案（DB 変更のたびに差分が膨らみ、正本が二重に見えるおそれがあるため、まずは `storage/app/private/okf/` とした）。`symfony/yaml` を本番依存に追加する案（`CLAUDE.md` の依存変更制限に従い、自前シリアライザ＋テストでの `symfony/yaml` 検証とした）。
+- 影響: §4.8、`config/ctg.php`、`.env.example`、`.gitignore`、`app/Services/Okf/*`、`app/Console/Commands/ExportOkfCommand.php`、`app/Http/Controllers/OkfExportController.php`、`routes/web.php`、詳細画面 2 ファイル、`CLAUDE.md`、`docs/`、テスト。
+- 前例参照: D-0001（PostgreSQL 一本化）、D-0019（認証保護）、D-0024・D-0029（`assessments`）、P-007（引用のみ）。

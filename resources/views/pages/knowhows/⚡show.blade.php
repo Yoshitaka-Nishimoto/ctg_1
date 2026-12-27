@@ -7,6 +7,7 @@ use App\Models\RelationType;
 use App\Services\ContextGraph\GraphQuery;
 use App\Services\ContextGraph\PolicyGate;
 use App\Services\ContextGraph\ReviewService;
+use App\Services\Okf\OkfExporter;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -33,9 +34,23 @@ new #[Title('ノウハウの詳細')] class extends Component
 
     public ?string $notice = null;
 
+    public ?string $okfNotice = null;
+
     public function mount(Knowhow $knowhow): void
     {
         $this->knowhow = $knowhow->load('source', 'mergedInto');
+    }
+
+    /** Export this know-how as an OKF v0.3 file (D-0038). */
+    public function exportOkf(): void
+    {
+        $exporter = app(OkfExporter::class);
+        $exporter->exportKnowhow($this->knowhow);
+
+        $this->okfNotice = sprintf(
+            'OKF を出力しました（%s）。',
+            $exporter->relativePathForKnowhow($this->knowhow),
+        );
     }
 
     /** Relations a human may add between two know-hows (duplicate_of goes through /review). */
@@ -193,6 +208,19 @@ new #[Title('ノウハウの詳細')] class extends Component
             {{ $knowhow->category }} · 確信度 {{ number_format($knowhow->confidence, 2) }} ·
             出典 <a href="{{ route('sources.show', $knowhow->source) }}" wire:navigate class="hover:underline">{{ $knowhow->source->title }}</a>
         </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" wire:click="exportOkf" wire:loading.attr="disabled" wire:target="exportOkf"
+                    class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                OKF 出力
+            </button>
+            <a href="{{ route('knowhows.okf', $knowhow) }}"
+               class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                OKF ダウンロード
+            </a>
+        </div>
+        @if ($okfNotice)
+            <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $okfNotice }}</p>
+        @endif
         @if ($knowhow->status === 'merged' && $knowhow->mergedInto)
             <p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                 このノウハウは <a href="{{ route('knowhows.show', $knowhow->mergedInto) }}" wire:navigate class="underline">「{{ $knowhow->mergedInto->title }}」</a> に統合されました。
