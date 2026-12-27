@@ -77,6 +77,20 @@ return [
         'default_stale_days' => (int) env('CTG_OKF_STALE_DAYS', 180),
     ],
 
+    // D-0040: Stage 3 quality & freshness management (sources / verified / stale_after).
+    'quality' => [
+        'expiring_soon_days' => (int) env('CTG_QUALITY_EXPIRING_DAYS', 30),
+        'low_confidence_threshold' => 0.65,
+        'category_stale_days' => [
+            'AI活用' => 90,
+            'ツール' => 90,
+            'ビジネス' => 180,
+            '運用' => 180,
+            '学習法' => 365,
+            '設計' => 365,
+        ],
+    ],
+
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none
@@ -86,6 +100,7 @@ return [
     // v7 (D-0029): impact_assessor_source prompt (estimates for a whole video)
     // v8 (D-0031): P-010, a re-ingest duplicate is merged old → new without review
     // v9 (D-0037): page_summarizer prompt; the other prompts speak of sources, not only videos
-    'prompt_version' => 'v9',
+    // v10 (D-0040): knowledge_answerer receives verified / freshness labels on know-how
+    'prompt_version' => 'v10',
 
 ];

@@ -28,6 +28,8 @@ class Knowhow extends Model
             'evidence' => 'array',
             'confidence' => 'float',
             'embedding' => AsVector::class,
+            'verified_at' => 'datetime',
+            'stale_after' => 'date',
         ];
     }
 
@@ -39,6 +41,16 @@ class Knowhow extends Model
     public function mergedInto(): BelongsTo
     {
         return $this->belongsTo(self::class, 'merged_into_id');
+    }
+
+    public function verifier(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
     }
 
     public function outgoingEdges(): MorphMany

@@ -57,8 +57,8 @@ Windows 11 ブラウザ ── http://ctg1.localhost:8080 ──▶ [WSL Ubuntu 
 | ctg_1 PostgreSQL | **5433**（`FORWARD_DB_PORT`） |
 | Vite dev | **5174**（5173 は既存 Sail が使用） |
 
-### 0.6 OKF（Open Knowledge Format）との併用方針（第 1 段階実装済み・第 2〜4 段階は未実装）
-ctg_1 に蓄積した知見や判断根拠を人間や複数の AI Agent（Claude Code、Codex 等）と共有・移植するための仕組みとして、**OKF（Open Knowledge Format、YAML frontmatter + Markdown）** を組み合わせる方針を採ります（`/sources/14` の検討内容、D-0038。詳細は `§12` および `docs/prodact_ctg.md` §8）。
+### 0.6 OKF（Open Knowledge Format）との併用方針（第 1〜3 段階実装済み・第 4 段階は未実装）
+ctg_1 に蓄積した知見や判断根拠を人間や複数の AI Agent（Claude Code、Codex 等）と共有・移植するための仕組みとして、**OKF（Open Knowledge Format、YAML frontmatter + Markdown）** を組み合わせる方針を採ります（`/sources/14` の検討内容、D-0038〜D-0040。詳細は `§12` および `docs/prodact_ctg.md` §8）。
 
 - **DB を置き換えず併用する**: 既存の PostgreSQL・pgvector・ノード/エッジテーブルは廃止せず、整合性・履歴・集計・意味検索・関係性管理は DB 側が担い、OKF は可読性・共有・移植性の層を担います。
 - **DB を正本として段階的に導入する**: 最初からファイル正本・双方向同期は行わず、既存システムを壊さない **OKF Export** から始め、Import・検証 → 品質・鮮度管理 → 予測と実績の比較による継続的学習へと 4 段階で拡張します。
@@ -316,6 +316,9 @@ cd /home/user/ctg_1
 ./vendor/bin/sail test           # テスト
 ./vendor/bin/sail artisan boost:update   # Laravel Boost のガイドラインとスキルを更新（パッケージ更新後）
 ./vendor/bin/sail artisan ctg:export-okf --all   # OKF v0.3 形式で出力（storage/app/private/okf/、D-0038）
+./vendor/bin/sail artisan ctg:validate-okf storage/app/private/okf/  # OKF ファイルを検証（DB 無変更、D-0039）
+./vendor/bin/sail artisan ctg:import-okf <path> --dry-run            # OKF の差分確認・取り込み（D-0039）
+./vendor/bin/sail artisan ctg:quality-check [--filter=stale] [--json] # ノウハウの品質・鮮度チェック（D-0040）
 trace index .                    # コード索引を手動で更新（通常は trace の起動中に自動で更新される）
 ```
 
@@ -544,9 +547,9 @@ git diff CLAUDE.md      # 末尾の Boost のブロックの外側が変わっ�
 
 ---
 
-## 12. OKF（Open Knowledge Format）の段階的導入方針（第 1 段階実装済み）
+## 12. OKF（Open Knowledge Format）の段階的導入方針（第 1〜3 段階実装済み）
 
-> `/sources/14` の検討内容に基づき、**第 1 段階（OKF Export）は実装済み（D-0038）** です。第 2〜4 段階は未実装であり、着手時は `contextGraph.md` と §9「開発判断ログ」に設計判断を記録してから進めます。テーブルやグラフとの対応の詳細は `docs/prodact_ctg.md` §8 を参照してください。
+> `/sources/14` の検討内容に基づき、**第 1 段階（OKF Export、D-0038）・第 2 段階（OKF Import・検証、D-0039）・第 3 段階（品質・鮮度管理、D-0040）は実装済み** です。第 4 段階（意思決定の学習）は未実装であり、着手時は `contextGraph.md` と §9「開発判断ログ」に設計判断を記録してから進めます。テーブルやグラフとの対応の詳細は `docs/prodact_ctg.md` §8 を参照してください。
 
 ### 12.1 基本方針と役割分担
 OKF（Open Knowledge Format、v0.3）は、YAML frontmatter と Markdown 本文で構成される「知識を記述・交換するためのオープン仕様」であり、**データベースの代替技術ではありません**。ctg_1 では既存の PostgreSQL・pgvector・ノード/エッジテーブルを置き換えずに併用し、次のように役割を分担します。
@@ -569,8 +572,8 @@ OKF（Open Knowledge Format、v0.3）は、YAML frontmatter と Markdown 本文�
 | 段階 | 内容 | 狙い・主な構成要素 |
 |---|---|---|
 | **第 1 段階: OKF Export（実装済み・D-0038）** | PostgreSQL を正本としたまま、ノウハウ・要約・関係性・判断根拠を OKF（YAML + Markdown）へ出力する | `ctg:export-okf` コマンドと詳細画面の「OKF 出力 / ダウンロード」から `storage/app/private/okf/` へ出力（`.gitignore` 対象） |
-| **第 2 段階: OKF Import・検証** | OKF ファイルを取り込み、Laravel サービス層で解析・検証して DB に反映する | YAML/Markdown パーサ、属性バリデーション、リンク解析、ノード・エッジ・Embedding の生成・同期、Agent 書き換え管理 |
-| **第 3 段階: 品質・鮮度管理** | OKF の `sources`・`verified`・`stale_after` 属性を運用に組み込む | 未検証の知見や鮮度切れの検出、再確認・レビューのトリガー化 |
+| **第 2 段階: OKF Import・検証（実装済み・D-0039）** | OKF ファイルを取り込み、Laravel サービス層で解析・検証して DB に反映する | `App\Services\Okf\*`（`OkfParser` / `OkfValidator` / `OkfDiff` / `OkfImporter`）、`ctg:validate-okf` / `ctg:import-okf` コマンド、`/okf/import` 画面 |
+| **第 3 段階: 品質・鮮度管理（実装済み・D-0040）** | OKF の `sources`・`verified`・`stale_after` 属性を運用に組み込む | `knowhows` の `verified_at` / `verified_by` / `stale_after`、`KnowledgeQualityService`、`ctg:quality-check`、`/quality` 画面、`/ask` プロンプト連携 |
 | **第 4 段階: 意思決定の学習** | 予測値（リスク・コスト・期待効果）と実行結果を DB で比較・蓄積する | 予測と実績の乖離から外部知識と評価ルールを継続的に改善する学習サイクルの構築 |
 
 ### 12.4 導入を進める際の注意

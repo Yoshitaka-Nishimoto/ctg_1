@@ -28,7 +28,7 @@
 
 普通のナレッジベースは上 2 層（事実と関係）だけを持ちます。ctg_1 は 3 層目の「判断の痕跡」を持つことで、**エッジ 1 本ごとに「誰が・何を根拠に・どのポリシーで決めたか」を辿れる**ようにし、さらに人間が直した判断を次の AI の判断に**前例**として渡します。これがコンテキストグラフと呼ぶ理由です（`contextGraph.md` §1）。
 
-なお、この PostgreSQL 上のコンテキストグラフを正本としつつ、人間や複数の AI Agent 間で知識を共有・移植するための **OKF（Open Knowledge Format）併用設計（第 1 段階実装済み・D-0038）** については、§8 にまとめています。
+なお、この PostgreSQL 上のコンテキストグラフを正本としつつ、人間や複数の AI Agent 間で知識を共有・移植するための **OKF（Open Knowledge Format）併用設計（第 1〜3 段階実装済み・D-0038〜D-0040）** については、§8 にまとめています。
 
 ---
 
@@ -300,14 +300,14 @@ WHERE ai.action = 'knowhow.link';
 | 無向エッジは `from_id < to_id` に正規化 | 同じ関係の二重登録を防ぐ | §3.2 |
 | 関係の語彙は `proposed` → 人間の採用で増やす | 実際の使われ方からスキーマを見つける | §1 原則 5 |
 | 埋め込みは Gemini（gemini-embedding-2）、1536 次元 | pgvector の HNSW の上限（2000 次元）以内にするため | D-0014 |
-| OKF（Open Knowledge Format）は DB と置き換えず併用し、DB 正本・Export から段階導入する（第 1 段階実装済み） | 整合性・意味検索・関係管理は DB に任せ、可読性・共有・移植性を OKF で補完し、開発負担と不整合リスクを抑えるため | §8、D-0038（`/sources/14`） |
+| OKF（Open Knowledge Format）は DB と置き換えず併用し、DB 正本・Export から段階導入する（第 1〜3 段階実装済み） | 整合性・意味検索・関係管理は DB に任せ、可読性・共有・移植性を OKF で補完し、開発負担と不整合リスクを抑えるため | §8、D-0038〜D-0040（`/sources/14`） |
 | 予測値と実行結果を DB で比較蓄積し、外部知識と評価ルールを改善する（拡張方針・未実装） | LLM 本体の再学習に頼らず、説明可能性を保ったまま判断精度を高めるため | §8.4（`/sources/14`） |
 
 ---
 
-## 8. OKF（Open Knowledge Format）との併用設計（第 1 段階実装済み・D-0038）
+## 8. OKF（Open Knowledge Format）との併用設計（第 1〜3 段階実装済み・D-0038〜D-0040）
 
-> この節は `/sources/14` で検討した **OKF（Open Knowledge Format、v0.3）** の考え方を、ctg_1 のコンテキストグラフ設計に位置づけたものです。**第 1 段階（OKF Export）は実装済み（`contextGraph.md` §4.8・D-0038）** で、`ctg:export-okf` および詳細画面から `storage/app/private/okf/` へ出力できます。第 2〜4 段階は未実装であり、着手時は `contextGraph.md` と §9「開発判断ログ」に反映したうえで進めます。
+> この節は `/sources/14` で検討した **OKF（Open Knowledge Format、v0.3）** の考え方を、ctg_1 のコンテキストグラフ設計に位置づけたものです。**第 1 段階（OKF Export、`contextGraph.md` §4.8・D-0038）・第 2 段階（OKF Import・検証、`contextGraph.md` §4.9・D-0039）・第 3 段階（品質・鮮度管理、`contextGraph.md` §4.10・D-0040）は実装済み** です。第 4 段階は未実装であり、着手時は `contextGraph.md` と §9「開発判断ログ」に反映したうえで進めます。
 
 ### 8.1 基本方針: DB を置き換えず併用し、役割を分担する
 
@@ -347,8 +347,8 @@ OKF は YAML frontmatter と Markdown 本文で知識を記述・交換するた
 |---|---|---|
 | Markdown 本文 | ノウハウの本文・要約・背景説明（人間・AI がそのまま読める形式） | `knowhows.body`、`summaries.body_md` |
 | 標準属性 `sources` | 出典への参照・引用元情報 | `sources`、`knowhows.evidence` |
-| 標準属性 `verified` | 検証状態（LLM 抽出の未検証か、人間が確認・承認済みか） | `knowhows.status`、`decision_traces`（人間の裁定有無） |
-| 標準属性 `stale_after` | 鮮度・再確認期限（古い知見の検出に利用） | 第 3 段階の品質・鮮度管理（将来の拡張項目） |
+| 標準属性 `verified` | 検証状態（LLM 抽出の未検証か、人間が確認・承認済みか） | `knowhows.verified_at` / `verified_by`、`decision_traces`（`knowhow.verify` / `knowhow.refresh`） |
+| 標準属性 `stale_after` | 鮮度・再確認期限（古い知見の検出に利用） | `knowhows.stale_after`（未設定時はカテゴリ別既定日数から算出、D-0040） |
 | 独自拡張 `x-ctg-*`（関係・判断） | 関係性の種類・向き・対象、判断に至った背景・根拠・適用ポリシー・前例参照 | `graph_edges`、`relation_types`、`decision_traces` |
 | 独自拡張 `x-ctg-*`（定量評価） | リスク・コスト・期待効果などの定量評価と、実行後の実績比較の基準 | `assessments`（費用・リスク・利益の予想）および第 4 段階の実績記録 |
 
@@ -382,8 +382,8 @@ ctg_1 にはすでに「人間の裁定 → 前例 → 次回の AI 判断」と
 | 段階 | 実装する内容 | 主なポイント |
 |---|---|---|
 | **第 1 段階: OKF Export（実装済み・D-0038）** | PostgreSQL を正本として、知見・関係・判断根拠・`x-ctg-` 項目を OKF ファイルへ出力する | `sources/source-{id}.okf.md` + `knowhows/knowhow-{id}.okf.md` + `INDEX.md` を `storage/app/private/okf/` へ出力（画面ダウンロードも対応） |
-| **第 2 段階: OKF Import・検証** | Laravel サービス層で OKF を解析・バリデーションし、ノード・エッジ・Embedding を同期する | 外部キーやトランザクションが無いファイル側の弱点をサービス層で補う |
-| **第 3 段階: 品質・鮮度管理** | `sources`・`verified`・`stale_after` を活用し、未検証情報や鮮度切れを管理する | 知識の陳腐化を防ぎ、再検証やレビューへ回す仕組みを整える |
+| **第 2 段階: OKF Import・検証（実装済み・D-0039）** | Laravel サービス層で OKF を解析・バリデーションし、ノード・エッジ・Embedding を同期する | `OkfParser` / `OkfValidator` / `OkfDiff` / `OkfImporter`、`ctg:validate-okf`・`ctg:import-okf`・`/okf/import` 画面で安全な検証・差分確認・同期・`decision_traces` 記録を実現 |
+| **第 3 段階: 品質・鮮度管理（実装済み・D-0040）** | `sources`・`verified`・`stale_after` を活用し、未検証情報や鮮度切れを管理する | `knowhows` 品質列追加、`KnowledgeQualityService`、`ctg:quality-check`、`/quality` 画面、`/ask` ラベル連携、OKF `stale_after` 同期・Agent 更新時リセット |
 | **第 4 段階: 意思決定の学習** | リスク・コスト・期待効果の予測値と実行結果を PostgreSQL で比較・蓄積する | 乖離の分析から外部知識と評価ルールを改善する継続的学習サイクルを回す |
 
 ---

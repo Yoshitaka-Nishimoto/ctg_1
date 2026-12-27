@@ -7,6 +7,7 @@ use App\Models\RelationType;
 use App\Services\ContextGraph\GraphQuery;
 use App\Services\ContextGraph\PolicyGate;
 use App\Services\ContextGraph\ReviewService;
+use App\Services\Okf\KnowledgeQualityService;
 use App\Services\Okf\OkfExporter;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
@@ -36,9 +37,50 @@ new #[Title('ノウハウの詳細')] class extends Component
 
     public ?string $okfNotice = null;
 
+    public string $qualityReason = '';
+
+    public string $qualityStaleAfter = '';
+
+    public ?string $qualityNotice = null;
+
     public function mount(Knowhow $knowhow): void
     {
-        $this->knowhow = $knowhow->load('source', 'mergedInto');
+        $this->knowhow = $knowhow->load('source', 'mergedInto', 'verifier');
+    }
+
+    #[Computed]
+    public function quality(): array
+    {
+        return app(KnowledgeQualityService::class)->assess($this->knowhow);
+    }
+
+    public function updateQuality(string $mode): void
+    {
+        $this->resetErrorBag('quality');
+        $service = app(KnowledgeQualityService::class);
+        $staleAfter = trim($this->qualityStaleAfter) !== '' ? trim($this->qualityStaleAfter) : null;
+
+        try {
+            $trace = match ($mode) {
+                'verify' => $service->verify($this->knowhow, auth()->user(), $this->qualityReason, $staleAfter),
+                'refresh' => $service->refresh($this->knowhow, auth()->user(), $this->qualityReason, $staleAfter),
+                default => $service->flagStale($this->knowhow, auth()->user(), $this->qualityReason),
+            };
+        } catch (DomainException $e) {
+            $this->addError('quality', $e->getMessage());
+
+            return;
+        }
+
+        $this->knowhow = $this->knowhow->fresh(['source', 'mergedInto', 'verifier']);
+        $this->reset('qualityReason', 'qualityStaleAfter');
+        unset($this->quality, $this->traces);
+
+        $this->qualityNotice = match ($mode) {
+            'verify' => "このノウハウを検証済みにしました（判断 #{$trace->id}）。",
+            'refresh' => "鮮度期限を延長しました（判断 #{$trace->id}）。",
+            default => "鮮度切れとしてマークしました（判断 #{$trace->id}）。",
+        };
     }
 
     /** Export this know-how as an OKF v0.3 file (D-0038). */
@@ -208,6 +250,31 @@ new #[Title('ノウハウの詳細')] class extends Component
             {{ $knowhow->category }} · 確信度 {{ number_format($knowhow->confidence, 2) }} ·
             出典 <a href="{{ route('sources.show', $knowhow->source) }}" wire:navigate class="hover:underline">{{ $knowhow->source->title }}</a>
         </p>
+        @php
+            $q = $this->quality;
+            $freshnessStyle = match ($q['freshness']) {
+                'stale' => 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
+                'expiring' => 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+                default => 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+            };
+        @endphp
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            @if ($q['verified'])
+                <span class="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    検証済み（{{ Display::datetime($q['verified_at'], 'Y-m-d') }}@if ($knowhow->verifier) · {{ $knowhow->verifier->name }}@endif）
+                </span>
+            @else
+                <span class="rounded bg-zinc-200 px-2 py-0.5 font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">未検証</span>
+            @endif
+            <span class="rounded px-2 py-0.5 font-medium {{ $freshnessStyle }}">
+                {{ KnowledgeQualityService::FRESHNESS_LABELS[$q['freshness']] }}（期限: {{ $q['effective_stale_after'] }}）
+            </span>
+            @foreach ($q['issues'] as $issue)
+                <span class="rounded bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                    {{ KnowledgeQualityService::ISSUE_LABELS[$issue] ?? $issue }}
+                </span>
+            @endforeach
+        </div>
         <div class="mt-3 flex flex-wrap items-center gap-2">
             <button type="button" wire:click="exportOkf" wire:loading.attr="disabled" wire:target="exportOkf"
                     class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
@@ -248,6 +315,41 @@ new #[Title('ノウハウの詳細')] class extends Component
                 <li class="text-zinc-500">根拠が記録されていません。</li>
             @endforelse
         </ul>
+        @if ($knowhow->status === 'active')
+            <div class="mt-6 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                <h2 class="text-sm font-semibold">品質・鮮度の更新</h2>
+                @if ($qualityNotice)
+                    <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $qualityNotice }}</p>
+                @endif
+                <div class="mt-2 space-y-2">
+                    <label class="block text-xs text-zinc-500">
+                        鮮度期限（任意・空欄ならカテゴリ既定日数）:
+                        <input type="date" wire:model="qualityStaleAfter"
+                               class="ml-1 rounded border border-zinc-300 px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-950">
+                    </label>
+                    <textarea wire:model="qualityReason" rows="2" placeholder="検証・鮮度更新の理由（{{ KnowledgeQualityService::MIN_REASON_CHARS }} 字以上）"
+                              class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-950"></textarea>
+                    @error('quality') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+                    <div class="flex flex-wrap gap-2">
+                        @if (! $q['verified'])
+                            <button type="button" wire:click="updateQuality('verify')"
+                                    class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500">
+                                検証済みにする
+                            </button>
+                        @else
+                            <button type="button" wire:click="updateQuality('refresh')"
+                                    class="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500">
+                                再確認して鮮度を延長
+                            </button>
+                        @endif
+                        <button type="button" wire:click="updateQuality('flag_stale')"
+                                class="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950">
+                            鮮度切れにする
+                        </button>
+                    </div>
+                </div>
+            </div>
+        @endif
     </section>
 
     <section>

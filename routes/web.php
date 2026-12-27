@@ -16,4 +16,6 @@ Route::middleware('auth')->group(function () {
     Route::livewire('/review', 'pages::review')->name('review');
     Route::livewire('/relations', 'pages::relations')->name('relations');
     Route::livewire('/ask', 'pages::ask')->name('ask');
+    Route::livewire('/quality', 'pages::quality')->name('quality');
+    Route::livewire('/okf/import', 'pages::okf.import')->name('okf.import');
 });

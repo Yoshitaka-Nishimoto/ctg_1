@@ -116,6 +116,9 @@
 | confidence | real | 0〜1（抽出時の自己評価） |
 | status | varchar(16) | `active, merged, rejected, needs_review` |
 | merged_into_id | FK self null | |
+| verified_at | timestamptz null | 人間が内容・根拠を検証した日時（D-0040） |
+| verified_by | FK users null | 検証したユーザー（D-0040） |
+| stale_after | date null | 鮮度期限日。null 時はカテゴリ別既定日数で算出（D-0040） |
 | embedding | vector(D) | HNSW index |
 
 **concepts** — 概念・ツール・人物などのエンティティ
@@ -214,6 +217,11 @@
 | review.add_link / review.retract_link | ノウハウ画面で、AI が判定していない組に人間が関係を追加・取り消したとき（D-0028） | human |
 | answer.generate | 質問応答時（使った根拠 ID） | agent |
 | assessment.generate | 費用・リスク・利益を予想したとき。レビュー画面では parent = レビュー対象の判断（D-0024）、動画の詳細画面では subject = 動画・parent なし（D-0029） | agent |
+| okf.import | OKF ファイルからノウハウを作成・更新したとき（変更前後・ハッシュ・再埋め込み有無を記録、D-0039） | human/agent |
+| okf.import_relation | OKF ファイルの `x-ctg-relations` からエッジ作成・レビュー送りを行ったとき（D-0039） | human/agent |
+| knowhow.verify | 人間がノウハウの内容・根拠を確認して検証済みにしたとき（D-0040） | human |
+| knowhow.refresh | 人間がノウハウを再確認し鮮度期限（`stale_after`）を延長したとき（D-0040） | human |
+| knowhow.flag_stale | 人間がノウハウを明示的に鮮度切れとしてマークしたとき（D-0040） | human |
 
 ### 3.4 ER 図
 
@@ -351,6 +359,33 @@ PostgreSQL を正本（Single Source of Truth）としたまま、人間や複�
   - 標準属性: `okf`（`0.3`）、`id`（`ctg:source:{id}` / `ctg:knowhow:{id}`）、`type`、`title`、`sources`（出典・根拠リンク。P-007 に従い字幕全文は出さず短い引用とリンクのみ）、`verified`（人間の裁定・追加判断が紐付く場合は `true`、AI 抽出のみは `false`）、`stale_after`（既定 180 日後の日付）、`updated_at`。
   - `x-ctg-` 独自拡張: `x-ctg-id`, `x-ctg-status`, `x-ctg-confidence`, `x-ctg-concepts`, `x-ctg-relations`（エッジの向き・種別・`decision_trace_id`・判断理由）, `x-ctg-decisions`（関連する `decision_traces`）, `x-ctg-assessments`（`assessments` の最新結果）など。
 - **実行手段**: Artisan コマンド `ctg:export-okf`（`--all` / `--source=` / `--knowhow=` / `--include-inactive` / `--dir=`）と、詳細画面（`/sources/{source}`・`/knowhows/{knowhow}`）からの「OKF 出力」「OKF ダウンロード」。DB への書き込みや `decision_traces` の追記は行わない（読み取り専用の射影）。
+
+### 4.9 OKF Import・検証・同期（第 2 段階、D-0039）
+
+人間や外部 AI Agent（Claude Code、Codex 等）が編集・作成した OKF v0.3 ファイルを、Laravel のサービス層（`App\Services\Okf\*`）で **パース → スキーマ・参照・ポリシー検証 → 差分・競合チェック → トランザクション同期 → 記録** の順に処理して PostgreSQL へ反映する。
+
+- **対象と権限境界**:
+  - 主対象は `type: knowhow`（既存ノウハウの更新。新規作成は `--allow-create` または UI の明示指定時のみ）。`type: source` は参照整合性の検証のみとし、DB への書き戻しは行わない。
+  - `x-ctg-decisions`・`x-ctg-assessments`・`verified`・`verified_at` は読み取り専用とし、OKF からの改ざんを無視する（警告を出力）。
+  - 既存の `updated_at` より古いファイルは楽観的競合として停止する（`--force` 指定時のみ上書き）。
+- **エッジ同期と安全ガード**:
+  - `x-ctg-concepts` は `ConceptResolver` + `EdgeWriter` で和集合同期する。
+  - `x-ctg-relations` の `duplicate_of`（P-002）と `contradicts`（P-003）は自動適用せず `needs_review` の trace としてレビューへ回す。`NOT_FOR_KNOWHOW_PAIRS`（D-0020）はエラー拒否。未知の語彙キーは `relation_types` に `proposed` で登録（`relation.propose`）してレビューへ回す。
+  - `actor_type = agent` での Import では、`supports / extends / prerequisite_of` / 採用済み語彙でも `weight < auto_link_confidence`（0.80）なら `needs_review` へ回す（P-004）。既存エッジは OKF から行を消しても自動削除しない（取り消しはノウハウ画面の理由付き操作 D-0028）。
+- **Embedding と記録**:
+  - `title` または `body` が実際に変更された場合（または新規作成時）のみ `Embedder` で再埋め込みする（失敗時は D-0017 に従い `null` + 警告で継続）。
+  - 変更理由は必須（10 字以上）。適用ごとに `DecisionRecorder` で `okf.import`（`is_precedent=false`）および `okf.import_relation`（`human` 適用時のみ `is_precedent=true`）を記録する。
+- **実行手段**: `ctg:validate-okf`（DB 無変更の検証専用）、`ctg:import-okf`（`--dry-run` / `--actor=` / `--actor-id=` / `--reason=` / `--allow-create` / `--force`）、Web 画面 `/okf/import`（認証保護、差分プレビュー＋理由付き反映）。
+
+### 4.10 品質・鮮度管理（第 3 段階、D-0040）
+
+OKF v0.3 の `sources`・`verified`・`stale_after` の考え方を PostgreSQL 上の運用機能として組み込み、未検証情報や鮮度切れの知見を検出・再検証できるサイクルを回す（`App\Services\Okf\KnowledgeQualityService`）。
+
+- **検証状態（`verified`）**: `knowhows.verified_at` が非 null なら検証済み、null なら未検証。既存の人間裁定から自動バックフィルはせず、ノウハウ本体の明示的な検証操作（`knowhow.verify` / `knowhow.refresh`、人間のみ・理由 10 字以上必須）に統一する。
+- **鮮度管理（`stale_after`）**: 実効期限は `knowhows.stale_after ?? (verified_at ?? created_at) + カテゴリ別既定日数`（`AI活用 / ツール = 90日`, `運用 / ビジネス = 180日`, `設計 / 学習法 = 365日`, その他 180 日）。期限超過を `stale`、30 日以内を `expiring`、それ以外を `fresh` と判定する。
+- **出典・根拠の品質シグナル（`sources`）**: `chat_unverified`（チャット由来かつ未検証）、`missing_evidence`（根拠が空）、`has_contradiction`（active な `contradicts` エッジあり）、`low_confidence`（確信度 < 0.65）を自動検出する。
+- **OKF Export / Import との統合**: Export は `verified` / `verified_at` / `stale_after` / `x-ctg-quality` を出力する。Import では `stale_after` を同期可能とし、`verified` は読み取り専用を維持する。`actor_type = agent` が `title` または `body` を更新した場合は `verified_at` を自動リセットして要再検証とする。
+- **実行手段・連携**: Artisan コマンド `ctg:quality-check`（`--filter=` / `--json`）、`/quality` 画面、`/knowhows`・`/knowhows/{id}` のバッジと更新フォーム、および `AskService`（`/ask` のプロンプトに検証・鮮度ラベルを付与、prompt_version v10）。
 
 ---
 
@@ -822,3 +857,28 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 第 1 段階と第 2 段階（Import・検証・同期）を一度に実装する案（スキーマ検証・同期衝突の設計が重くなり、Export 単独の検証が遅れる）。リポジトリ直下の `okf/` に出力して Git 管理する案（DB 変更のたびに差分が膨らみ、正本が二重に見えるおそれがあるため、まずは `storage/app/private/okf/` とした）。`symfony/yaml` を本番依存に追加する案（`CLAUDE.md` の依存変更制限に従い、自前シリアライザ＋テストでの `symfony/yaml` 検証とした）。
 - 影響: §4.8、`config/ctg.php`、`.env.example`、`.gitignore`、`app/Services/Okf/*`、`app/Console/Commands/ExportOkfCommand.php`、`app/Http/Controllers/OkfExportController.php`、`routes/web.php`、詳細画面 2 ファイル、`CLAUDE.md`、`docs/`、テスト。
 - 前例参照: D-0001（PostgreSQL 一本化）、D-0019（認証保護）、D-0024・D-0029（`assessments`）、P-007（引用のみ）。
+
+### D-0039: OKF 第 2 段階として Import・検証・同期サービス層と CLI・Web UI を導入する
+- 日付 / 判断者: 2026-12-27 / human（設計書を承認）+ agent（設計・実装）
+- 文脈: D-0038 で OKF Export（第 1 段階）を実装した。人間や Claude Code・Codex 等の外部 AI Agent が編集した OKF ファイルを安全に PostgreSQL へ取り込むには、ファイル単体に欠けるスキーマ検証・参照整合性・競合検知・Embedding 再生成・判断履歴の記録をアプリケーション層で担保する必要がある（`/sources/14` ノウハウ #170）。
+- 決定:
+  1. **`symfony/yaml` を本番依存（`composer.json` の `require`）へ昇格する。** 手書きや Agent 編集の多様な有効 YAML（コメント・フロー構文・折りたたみスカラー等）を安全かつ仕様準拠でパースするため。
+  2. **サービス層を `App\Services\Okf\{OkfDocument, OkfParser, OkfValidationResult, OkfValidator, OkfDiff, OkfImporter}` に分割する。** 既存の `EdgeWriter`・`ConceptResolver`・`DecisionRecorder`・`Embedder`・`PolicyGate` をそのまま使い、DB 正本と追記専用原則（D-0002）を守る。
+  3. **書き込み境界と安全ガードを設ける。** 対象は `type: knowhow`（既定は既存更新のみ、`--allow-create` 明示時のみ新規作成）。`x-ctg-decisions`・`x-ctg-assessments`・`verified` は読み取り専用で無視し、`updated_at` による楽観的競合検知（`--force` で解除）を行う。`duplicate_of` / `contradicts` は `needs_review` へ回し、未知語彙は `proposed` 登録、既存エッジの自動削除は行わない。`title` / `body` 変更時のみ `Embedder` を再実行する。
+  4. **変更理由を必須（10 字以上）とし、`okf.import`・`okf.import_relation` を `decision_traces` に記録する。** `actor_type = agent` では `weight < auto_link_confidence` の関係を自動で `needs_review` へ回す。
+  5. **CLI（`ctg:validate-okf` / `ctg:import-okf`）と認証保護付きの Web 画面（`/okf/import`：検証・差分プレビュー＋理由付き反映）の両方を提供する。**
+- 却下した案: 自前で YAML パーサを実装する案（YAML 仕様のエッジケースが多く保守負荷とバグリスクが高い）。OKF から `source`・`summaries`・`decision_traces` も一括書き戻しする案（既存の取り込みパイプラインおよび D-0002 追記専用原則と衝突する）。OKF 上で行を削除したら DB のエッジも自動削除する案（Agent 編集時の意図しない関係喪失リスクが高く、取り消しは理由付き操作 D-0028 に統一すべき）。変更理由を任意にする案（「なぜ変えたか」が残らずコンテキストグラフの原則に反する）。
+- 影響: `composer.json` / `composer.lock`、§3.3、§4.9、`app/Services/Okf/*`、`app/Console/Commands/{ValidateOkfCommand,ImportOkfCommand}.php`、`routes/web.php`、`resources/views/pages/okf/⚡import.blade.php`、`resources/views/layouts/app.blade.php`、`CLAUDE.md`、`docs/`、テスト。
+- 前例参照: D-0002（追記のみ）、D-0017（埋め込み失敗時の継続）、D-0020（語彙制限）、D-0028（手動関係追加・取り消し）、D-0038（OKF Export）。
+
+### D-0040: OKF 第 3 段階として `sources` / `verified` / `stale_after` による品質・鮮度管理を導入する（prompt_version v10）
+- 日付 / 判断者: 2026-12-27 / human（設計書を承認）+ agent（設計・実装）
+- 文脈: D-0038・D-0039 で OKF の Export / Import を実装したが、`verified` はエッジ裁定からの間接推定、`stale_after` は更新日＋180日の固定計算に留まっていた。チャット由来の未検証回答（D-0037）や時間経過で古くなった知見を検出・再検証し、質問応答（`/ask`）や外部 AI Agent にも信頼度と鮮度を伝える仕組みが必要になった。
+- 決定:
+  1. **`knowhows` に `verified_at`・`verified_by`・`stale_after` 列を追加する。** 既存のエッジ裁定からの自動バックフィルは行わず、`verified_at = null` から始めてノウハウ本体の明示的な検証操作に統一する（関係の承認と内容の事実検証を混同しないため）。
+  2. **`App\Services\Okf\KnowledgeQualityService` を新設する。** `verify` / `refresh` / `flagStale` は理由必須（10 字以上）で `knowhow.verify` / `knowhow.refresh` / `knowhow.flag_stale` の trace を記録する。カテゴリ別の既定鮮度日数（`AI活用/ツール=90日`, `運用/ビジネス=180日`, `設計/学習法=365日`）と品質シグナル（`chat_unverified`, `missing_evidence`, `has_contradiction`, `low_confidence`）を `config/ctg.php` で管理する。
+  3. **OKF Export / Import と統合する。** Export は `knowhows.verified_at` と実効 `stale_after`、`x-ctg-quality` を出力する。Import では `stale_after` を同期可能にし、`verified` は読み取り専用を維持する。`actor_type = agent` が `title` または `body` を書き換えた場合は `verified_at` / `verified_by` を自動リセットして要再検証とする。
+  4. **運用導線と `/ask` 連携を追加する。** `ctg:quality-check` コマンド（`--json` 対応）、`/quality` 画面、`/knowhows`・`/knowhows/{id}` のバッジ・操作 UI を用意し、`AskService` のプロンプトに検証・鮮度ラベルを付与して `prompt_version` を `v10` に上げた。
+- 却下した案: 既存のエッジ裁定（`review.approve` 等）から `verified_at` を自動バックフィルする案（2 つのノウハウの関係を承認したことと、ノウハウ本体の事実性を検証したことは別判断のため）。`agent` の本文更新後も `verified_at` を残す案（未確認の AI 編集が人間検証済みとして扱われてしまう）。全カテゴリ一律 180 日固定にする案（AI・ツール系の鮮度劣化を見逃す）。
+- 影響: §3.1、§3.3、§4.10、`database/migrations/2026_12_27_000001_add_quality_columns_to_knowhows_table.php`、`Knowhow`、`config/ctg.php`（`quality`, `prompt_version=v10`）、`.env.example`、`KnowledgeQualityService`、`OkfExporter`、`OkfDiff`、`OkfValidator`、`OkfImporter`、`AskService`、`resources/prompts/knowledge_answerer.md`、`QualityCheckCommand`、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/⚡quality.blade.php`、`resources/views/pages/knowhows/⚡{index,show}.blade.php`、`CLAUDE.md`、`docs/`、テスト。
+- 前例参照: D-0002（追記のみ）、D-0023（質問応答のカバレッジ）、D-0037（チャットの未検証扱い）、D-0038・D-0039（OKF Export/Import）。

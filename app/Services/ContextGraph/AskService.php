@@ -9,6 +9,7 @@ use App\Models\GraphEdge;
 use App\Models\Knowhow;
 use App\Models\TranscriptSegment;
 use App\Models\User;
+use App\Services\Okf\KnowledgeQualityService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -33,6 +34,7 @@ class AskService
         private readonly Embedder $embedder,
         private readonly PrecedentFinder $precedents,
         private readonly DecisionRecorder $recorder,
+        private readonly KnowledgeQualityService $quality,
     ) {}
 
     /**
@@ -136,8 +138,15 @@ class AskService
     {
         $parts = ["## 質問\n{$question}", '', '## ノウハウ'];
 
+        $contradictedIds = $edges
+            ->where('relation', 'contradicts')
+            ->flatMap(static fn (GraphEdge $e): array => [$e->from_id, $e->to_id])
+            ->flip()
+            ->all();
+
         foreach ($knowhows as $k) {
-            $parts[] = sprintf("[K%d] %s\n%s\n出典（%s）: %s", $k->id, $k->title, Str::limit($k->body, 600), $k->source?->kindLabel(), $k->source?->title);
+            $badge = $this->quality->promptBadge($k, isset($contradictedIds[$k->id]));
+            $parts[] = sprintf("[K%d] %s（%s）\n%s\n出典（%s）: %s", $k->id, $k->title, $badge, Str::limit($k->body, 600), $k->source?->kindLabel(), $k->source?->title);
         }
         if ($knowhows->isEmpty()) {
             $parts[] = '（該当なし）';

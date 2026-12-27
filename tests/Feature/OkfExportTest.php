@@ -92,6 +92,9 @@ class OkfExportTest extends TestCase
             ]],
             'confidence' => 0.85,
             'status' => 'active',
+            'verified_at' => now(),
+            'verified_by' => $this->user->id,
+            'stale_after' => now()->addDays(365)->format('Y-m-d'),
         ]);
 
         $this->knowhowB = Knowhow::create([
@@ -103,6 +106,9 @@ class OkfExportTest extends TestCase
             'evidence' => [],
             'confidence' => 0.72,
             'status' => 'active',
+            'verified_at' => now(),
+            'verified_by' => $this->user->id,
+            'stale_after' => now()->addDays(180)->format('Y-m-d'),
         ]);
 
         $concept = Concept::create([
@@ -202,6 +208,7 @@ class OkfExportTest extends TestCase
         $this->assertArrayHasKey('verified_at', $frontmatter);
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', $frontmatter['stale_after']);
         $this->assertSame(0.85, $frontmatter['x-ctg-confidence']);
+        $this->assertSame('fresh', $frontmatter['x-ctg-quality']['freshness']);
 
         $this->assertSame("ctg:source:{$this->source->id}", $frontmatter['sources'][0]['id']);
         $this->assertSame('DB と OKF を組み合わせる', $frontmatter['sources'][0]['evidence'][0]['quote']);

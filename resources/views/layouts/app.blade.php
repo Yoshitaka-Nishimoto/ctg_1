@@ -20,9 +20,12 @@
                             'knowhows.index' => 'ノウハウ',
                             'review' => 'レビュー',
                             'relations' => '関係語彙',
+                            'quality' => '品質・鮮度',
                             'ask' => '質問',
+                            'okf.import' => 'OKF 取り込み',
                         ];
                         $pendingReviews = app(\App\Services\ContextGraph\ReviewService::class)->pending()->count();
+                        $staleKnowhows = app(\App\Services\Okf\KnowledgeQualityService::class)->staleCount();
                     @endphp
                     @foreach ($links as $route => $label)
                         <a href="{{ route($route) }}" wire:navigate
@@ -31,7 +34,7 @@
                                'font-semibold text-zinc-900 dark:text-white' => request()->routeIs($route),
                                'text-zinc-600 dark:text-zinc-300' => ! request()->routeIs($route),
                            ])>
-                            {{ $label }}@if ($route === 'review' && $pendingReviews > 0)<span class="ml-1 rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white">{{ $pendingReviews }}</span>@endif
+                            {{ $label }}@if ($route === 'review' && $pendingReviews > 0)<span class="ml-1 rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white">{{ $pendingReviews }}</span>@endif@if ($route === 'quality' && $staleKnowhows > 0)<span class="ml-1 rounded-full bg-rose-600 px-1.5 text-xs font-semibold text-white">{{ $staleKnowhows }}</span>@endif
                         </a>
                     @endforeach
                     <span class="text-zinc-300 dark:text-zinc-700">|</span>

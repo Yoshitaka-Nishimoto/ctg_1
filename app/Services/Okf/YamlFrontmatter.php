@@ -2,8 +2,11 @@
 
 namespace App\Services\Okf;
 
+use InvalidArgumentException;
+
 /**
- * Dependency-free YAML 1.2 frontmatter serializer for OKF v0.3 documents (D-0038).
+ * Dependency-free YAML 1.2 frontmatter serializer for OKF v0.3 documents (D-0038),
+ * plus frontmatter splitting for OKF Import (D-0039).
  *
  * Preserves UTF-8 Japanese text natively while quoting ambiguous scalars and
  * using literal block scalars for clean multiline text.
@@ -15,6 +18,30 @@ class YamlFrontmatter
         'true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y', 'n', '~',
         '.nan', '.inf', '-.inf', '+.inf',
     ];
+
+    /**
+     * Split a Markdown document with YAML frontmatter into raw YAML and Markdown body.
+     *
+     * @return array{yaml: string, body: string}
+     */
+    public function split(string $markdown): array
+    {
+        $normalized = preg_replace('/^\xEF\xBB\xBF/', '', $markdown) ?? $markdown;
+        $normalized = str_replace(["\r\n", "\r"], "\n", $normalized);
+
+        if (! str_starts_with($normalized, "---\n")) {
+            throw new InvalidArgumentException('OKF ファイルの先頭に YAML frontmatter（---）がありません。');
+        }
+
+        if (preg_match('/\A---\n(.*?)\n---(?:\n|\z)(.*)\z/s', $normalized, $matches) !== 1) {
+            throw new InvalidArgumentException('YAML frontmatter の終了区切り（---）が見つかりません。');
+        }
+
+        return [
+            'yaml' => $matches[1],
+            'body' => ltrim($matches[2], "\n"),
+        ];
+    }
 
     /**
      * Render a complete Markdown document with YAML frontmatter.

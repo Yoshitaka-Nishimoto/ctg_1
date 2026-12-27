@@ -23,14 +23,10 @@ use Illuminate\Support\Str;
  */
 class OkfExporter
 {
-    /** @var list<string> */
-    private const HUMAN_VERIFYING_ACTIONS = [
-        'review.approve',
-        'review.edit',
-        'review.add_link',
-    ];
-
-    public function __construct(private readonly YamlFrontmatter $yaml) {}
+    public function __construct(
+        private readonly YamlFrontmatter $yaml,
+        private readonly KnowledgeQualityService $quality,
+    ) {}
 
     public function baseDirectory(?string $baseDir = null): string
     {
@@ -73,7 +69,8 @@ class OkfExporter
         $traces = $this->tracesForKnowhow($knowhow);
         $assessments = $this->assessmentsForKnowhow($traces);
 
-        [$verified, $verifiedAt] = $this->verificationForKnowhow($edges, $traces);
+        $hasContradiction = $edges->contains(static fn (GraphEdge $e): bool => $e->relation === 'contradicts');
+        $quality = $this->quality->assess($knowhow, $hasContradiction);
         $updatedAt = $knowhow->updated_at ?? $knowhow->created_at ?? now();
 
         $relations = $this->buildKnowhowRelations($knowhow, $edges);
@@ -88,14 +85,14 @@ class OkfExporter
             'category' => (string) $knowhow->category,
             'tags' => array_values(array_map('strval', $knowhow->tags ?? [])),
             'sources' => $source ? [$this->buildKnowhowSourceRef($source, $evidenceEntries)] : [],
-            'verified' => $verified,
+            'verified' => $quality['verified'],
         ];
 
-        if ($verifiedAt !== null) {
-            $frontmatter['verified_at'] = $verifiedAt->copy()->utc()->toIso8601String();
+        if ($quality['verified_at'] !== null) {
+            $frontmatter['verified_at'] = $quality['verified_at']->copy()->utc()->toIso8601String();
         }
 
-        $frontmatter['stale_after'] = $this->staleAfterDate($updatedAt);
+        $frontmatter['stale_after'] = $quality['effective_stale_after'];
         $frontmatter['updated_at'] = $updatedAt->copy()->utc()->toIso8601String();
         $frontmatter['x-ctg-id'] = $knowhow->id;
         $frontmatter['x-ctg-source-id'] = $knowhow->source_id;
@@ -106,6 +103,10 @@ class OkfExporter
         }
 
         $frontmatter['x-ctg-confidence'] = round((float) $knowhow->confidence, 2);
+        $frontmatter['x-ctg-quality'] = [
+            'freshness' => $quality['freshness'],
+            'issues' => $quality['issues'],
+        ];
 
         if ($concepts !== []) {
             $frontmatter['x-ctg-concepts'] = $concepts;
@@ -165,7 +166,7 @@ class OkfExporter
             $frontmatter['verified_at'] = $verifiedAt->copy()->utc()->toIso8601String();
         }
 
-        $frontmatter['stale_after'] = $this->staleAfterDate($updatedAt);
+        $frontmatter['stale_after'] = $this->staleAfterForSource($knowhows, $updatedAt);
         $frontmatter['updated_at'] = $updatedAt->copy()->utc()->toIso8601String();
         $frontmatter['x-ctg-id'] = $source->id;
         $frontmatter['x-ctg-kind'] = (string) $source->kind;
@@ -388,68 +389,38 @@ class OkfExporter
     }
 
     /**
-     * @param  Collection<int, GraphEdge>  $edges
-     * @param  Collection<int, DecisionTrace>  $traces
-     * @return array{0: bool, 1: ?Carbon}
-     */
-    private function verificationForKnowhow(Collection $edges, Collection $traces): array
-    {
-        $humanTraces = collect();
-
-        foreach ($edges as $edge) {
-            if ($edge->decisionTrace?->actor_type === 'human') {
-                $humanTraces->push($edge->decisionTrace);
-            }
-        }
-
-        foreach ($traces as $trace) {
-            if ($trace->actor_type === 'human' && in_array($trace->action, self::HUMAN_VERIFYING_ACTIONS, true)) {
-                $humanTraces->push($trace);
-            }
-
-            foreach ($trace->children as $child) {
-                if ($child->actor_type === 'human' && in_array($child->action, self::HUMAN_VERIFYING_ACTIONS, true)) {
-                    $humanTraces->push($child);
-                }
-            }
-        }
-
-        if ($humanTraces->isEmpty()) {
-            return [false, null];
-        }
-
-        /** @var ?Carbon $latest */
-        $latest = $humanTraces
-            ->map(fn (DecisionTrace $t): ?Carbon => $t->created_at)
-            ->filter()
-            ->sortDesc()
-            ->first();
-
-        return [true, $latest];
-    }
-
-    /**
+     * A source is verified when it has at least one active know-how and all of them are verified (D-0040).
+     *
      * @param  Collection<int, Knowhow>  $knowhows
      * @return array{0: bool, 1: ?Carbon}
      */
     private function verificationForSource(Collection $knowhows): array
     {
-        if ($knowhows->isEmpty()) {
+        $active = $knowhows->where('status', 'active');
+        if ($active->isEmpty() || ! $active->every(static fn (Knowhow $k): bool => $k->isVerified())) {
             return [false, null];
         }
 
-        $ids = $knowhows->pluck('id')->all();
+        /** @var ?Carbon $latest */
+        $latest = $active->map(static fn (Knowhow $k): ?Carbon => $k->verified_at)->filter()->sortDesc()->first();
 
-        $latest = DecisionTrace::query()
-            ->where('actor_type', 'human')
-            ->whereIn('action', self::HUMAN_VERIFYING_ACTIONS)
-            ->where(fn ($q) => $q
-                ->where(fn ($q) => $q->where('subject_type', 'knowhow')->whereIn('subject_id', $ids))
-                ->orWhereHas('parent', fn ($p) => $p->where('subject_type', 'knowhow')->whereIn('subject_id', $ids)))
-            ->latest('id')
-            ->first();
+        return [true, $latest];
+    }
 
-        return $latest !== null ? [true, $latest->created_at] : [false, null];
+    /**
+     * Earliest effective stale_after among active know-hows of a source, or fallback from updatedAt.
+     *
+     * @param  Collection<int, Knowhow>  $knowhows
+     */
+    private function staleAfterForSource(Collection $knowhows, Carbon $updatedAt): string
+    {
+        $dates = $knowhows
+            ->where('status', 'active')
+            ->map(fn (Knowhow $k): string => $this->quality->effectiveStaleAfter($k)->format('Y-m-d'))
+            ->sort()
+            ->values();
+
+        return $dates->first() ?? $this->staleAfterDate($updatedAt);
     }
 
     /**

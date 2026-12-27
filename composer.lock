@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9f96af0216d592dbe5a3b1a5eb3752f3",
+    "content-hash": "59ebaefba2ca66f8f85eb1fa7b55f237",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -7561,7 +7561,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-16T07:52:44+00:00"
+            "time": "2026-12-16T07:52:44+00:00",
+            "published-time": "2026-12-16T08:39:52+00:00"
         },
         {
             "name": "tijsverkoyen/css-to-inline-styles",
