@@ -91,6 +91,12 @@ return [
         ],
     ],
 
+    // D-0041: Stage 4 decision learning (prediction vs execution outcome feedback loop).
+    'learning' => [
+        'inject_into_assessments' => (bool) env('CTG_LEARNING_INJECT_ASSESSMENTS', true),
+        'max_lessons_per_prompt' => (int) env('CTG_LEARNING_MAX_LESSONS', 3),
+    ],
+
     // Bump whenever prompts or policies change (contextGraph.md §5)
     // v2 (D-0020): the linker sees only relations valid between two know-hows
     // v3 (D-0023): the answerer reports coverage full / partial / none
@@ -101,6 +107,7 @@ return [
     // v8 (D-0031): P-010, a re-ingest duplicate is merged old → new without review
     // v9 (D-0037): page_summarizer prompt; the other prompts speak of sources, not only videos
     // v10 (D-0040): knowledge_answerer receives verified / freshness labels on know-how
-    'prompt_version' => 'v10',
+    // v11 (D-0041): impact_assessor prompts incorporate past execution outcomes and calibration lessons
+    'prompt_version' => 'v11',
 
 ];

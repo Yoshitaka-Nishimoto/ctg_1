@@ -11,6 +11,7 @@ use App\Models\Knowhow;
 use App\Models\Source;
 use App\Models\TranscriptSegment;
 use App\Models\User;
+use App\Services\Okf\DecisionLearningService;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -35,7 +36,10 @@ class ImpactAssessmentService
 
     private const MAX_SEGMENTS_PER_SOURCE_KNOWHOW = 2;
 
-    public function __construct(private readonly DecisionRecorder $recorder) {}
+    public function __construct(
+        private readonly DecisionRecorder $recorder,
+        private readonly DecisionLearningService $learning,
+    ) {}
 
     /** Max length of the reviewer's instruction. */
     public const MAX_INSTRUCTION_CHARS = 300;
@@ -115,7 +119,10 @@ class ImpactAssessmentService
         $knowhows = $this->knowhowsOf($reviewTrace);
         $segments = $this->segmentsFor($knowhows);
 
-        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor', $this->buildPrompt($reviewTrace, $knowhows, $segments, $assessment->instruction));
+        $basePrompt = $this->buildPrompt($reviewTrace, $knowhows, $segments, $assessment->instruction);
+        [$prompt, $usedOutcomeIds] = $this->withLearnedLessons($basePrompt, $assessment->aspect);
+
+        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor', $prompt);
         [$result, $items, $webSources] = $this->parse($response, $segments);
 
         $trace = $this->recorder->record(
@@ -133,6 +140,7 @@ class ImpactAssessmentService
                 'segment_ids' => $segments->pluck('id')->all(),
                 'web_search' => $webSearch,
                 'web_sources' => array_column($webSources, 'url'),
+                'used_outcome_ids' => $usedOutcomeIds,
             ],
             policyIds: ['P-009'],
             model: $response->meta->model ?? $model,
@@ -152,7 +160,10 @@ class ImpactAssessmentService
             ->orderByDesc('confidence')->limit(self::MAX_KNOWHOWS_PER_SOURCE)->get();
         $segments = $this->segmentsFor($knowhows, self::MAX_SEGMENTS_PER_SOURCE_KNOWHOW);
 
-        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor_source', $this->buildSourcePrompt($source, $knowhows, $segments, $assessment->instruction));
+        $basePrompt = $this->buildSourcePrompt($source, $knowhows, $segments, $assessment->instruction);
+        [$prompt, $usedOutcomeIds] = $this->withLearnedLessons($basePrompt, $assessment->aspect);
+
+        [$response, $model, $webSearch] = $this->ask($assessment, 'impact_assessor_source', $prompt);
         [$result, $items, $webSources] = $this->parse($response, $segments);
 
         $trace = $this->recorder->record(
@@ -171,6 +182,7 @@ class ImpactAssessmentService
                 'segment_ids' => $segments->pluck('id')->all(),
                 'web_search' => $webSearch,
                 'web_sources' => array_column($webSources, 'url'),
+                'used_outcome_ids' => $usedOutcomeIds,
             ],
             policyIds: ['P-009'],
             model: $response->meta->model ?? $model,
@@ -242,7 +254,7 @@ class ImpactAssessmentService
     /** Latest estimate per review trace and aspect: [trace_id => [aspect => Assessment]]. */
     public function latestFor(Collection $reviewTraceIds): Collection
     {
-        return Assessment::query()->whereIn('review_trace_id', $reviewTraceIds)->orderBy('id')->get()
+        return Assessment::query()->with('outcomes')->whereIn('review_trace_id', $reviewTraceIds)->orderBy('id')->get()
             ->groupBy('review_trace_id')
             ->map(fn ($rows) => $rows->keyBy('aspect'));
     }
@@ -250,9 +262,32 @@ class ImpactAssessmentService
     /** Latest estimate per video and aspect: [source_id => [aspect => Assessment]] (D-0029). */
     public function latestForSources(Collection $sourceIds): Collection
     {
-        return Assessment::query()->whereIn('source_id', $sourceIds)->orderBy('id')->get()
+        return Assessment::query()->with('outcomes')->whereIn('source_id', $sourceIds)->orderBy('id')->get()
             ->groupBy('source_id')
             ->map(fn ($rows) => $rows->keyBy('aspect'));
+    }
+
+    /**
+     * Append calibrated lessons from past execution outcomes of the same aspect (D-0041).
+     *
+     * @return array{0: string, 1: list<int>}
+     */
+    private function withLearnedLessons(string $prompt, string $aspect): array
+    {
+        if (! (bool) config('ctg.learning.inject_into_assessments', true)) {
+            return [$prompt, []];
+        }
+
+        $limit = max(1, (int) config('ctg.learning.max_lessons_per_prompt', 3));
+        $outcomes = $this->learning->relevantLessons($prompt, $aspect, $limit);
+
+        if ($outcomes->isEmpty()) {
+            return [$prompt, []];
+        }
+
+        $block = "## 過去の実績と予測との乖離（評価ルールへの反映）\n".$this->learning->formatLessonsForPrompt($outcomes);
+
+        return [$prompt."\n\n".$block, $outcomes->pluck('id')->map(static fn ($id): int => (int) $id)->all()];
     }
 
     /** @return Collection<int, Knowhow> subject and candidate of the AI decision */

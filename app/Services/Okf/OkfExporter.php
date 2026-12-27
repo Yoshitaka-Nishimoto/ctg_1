@@ -3,6 +3,7 @@
 namespace App\Services\Okf;
 
 use App\Models\Assessment;
+use App\Models\AssessmentOutcome;
 use App\Models\Concept;
 use App\Models\DecisionTrace;
 use App\Models\GraphEdge;
@@ -366,6 +367,7 @@ class OkfExporter
         }
 
         return Assessment::query()
+            ->with('outcomes')
             ->whereIn('review_trace_id', $traces->pluck('id'))
             ->where('status', 'done')
             ->orderBy('id')
@@ -380,6 +382,7 @@ class OkfExporter
     private function latestDoneSourceAssessments(Source $source): Collection
     {
         return Assessment::query()
+            ->with('outcomes')
             ->where('source_id', $source->id)
             ->where('status', 'done')
             ->orderBy('id')
@@ -613,6 +616,33 @@ class OkfExporter
                 )));
             }
 
+            if ($assessment->relationLoaded('outcomes') && $assessment->outcomes->isNotEmpty()) {
+                $entry['outcomes'] = $assessment->outcomes->map(static function (AssessmentOutcome $o): array {
+                    $row = [
+                        'id' => $o->id,
+                        'observed_at' => $o->observed_at?->format('Y-m-d') ?? '',
+                        'verdict' => (string) $o->verdict,
+                        'verdict_ja' => $o->verdictLabel(),
+                    ];
+
+                    if ($o->predicted_value !== null && $o->actual_value !== null) {
+                        $row['predicted_value'] = $o->predicted_value;
+                        $row['actual_value'] = $o->actual_value;
+                        if (filled($o->unit)) {
+                            $row['unit'] = (string) $o->unit;
+                        }
+                        if ($o->variance_pct !== null) {
+                            $row['variance_pct'] = $o->variance_pct;
+                        }
+                    }
+
+                    $row['actual_summary'] = (string) $o->actual_summary;
+                    $row['lessons'] = (string) $o->lessons;
+
+                    return $row;
+                })->values()->all();
+            }
+
             return $entry;
         })->values()->all();
     }
@@ -783,6 +813,21 @@ class OkfExporter
                     $basis = Assessment::BASES[$item['basis'] ?? ''] ?? ($item['basis'] ?? '');
                     $estimate = ! empty($item['estimate']) ? "（{$item['estimate']}）" : '';
                     $lines[] = "- {$item['text']}{$estimate} [{$basis}]";
+                }
+                if ($assessment->relationLoaded('outcomes') && $assessment->outcomes->isNotEmpty()) {
+                    $lines[] = '';
+                    $lines[] = '#### 実行結果・教訓';
+                    foreach ($assessment->outcomes as $outcome) {
+                        $cmp = $outcome->numericComparison();
+                        $lines[] = sprintf(
+                            '- %s [%s]%s %s — 教訓: %s',
+                            $outcome->observed_at?->format('Y-m-d') ?? '',
+                            $outcome->verdictLabel(),
+                            $cmp !== null ? " ({$cmp})" : '',
+                            $outcome->actual_summary,
+                            $outcome->lessons,
+                        );
+                    }
                 }
             }
         }

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A cost / risk / benefit estimate for a review item (D-0024).
@@ -40,6 +41,11 @@ class Assessment extends Model
     public function decisionTrace(): BelongsTo
     {
         return $this->belongsTo(DecisionTrace::class, 'decision_trace_id');
+    }
+
+    public function outcomes(): HasMany
+    {
+        return $this->hasMany(AssessmentOutcome::class)->orderByDesc('observed_at')->orderByDesc('id');
     }
 
     public function label(): string

@@ -54,5 +54,21 @@
         @if (collect($a->items)->contains('basis', 'web'))
             <p class="mt-2 text-xs text-zinc-500">Web の数値は一般的な目安で、この出典の内容ではありません。ノウハウや関係には保存されません。</p>
         @endif
+
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2 text-xs dark:border-white/10">
+            @if ($a->relationLoaded('outcomes') && $a->outcomes->isNotEmpty())
+                @php $latestOutcome = $a->outcomes->first(); @endphp
+                <span class="text-zinc-700 dark:text-zinc-300">
+                    最新実績（{{ $latestOutcome->observed_at?->format('Y-m-d') }}）:
+                    <strong>{{ $latestOutcome->verdictLabel() }}</strong>
+                    @if ($cmp = $latestOutcome->numericComparison()) · {{ $cmp }} @endif
+                </span>
+            @else
+                <span class="text-zinc-500">実行結果（実績）はまだ記録されていません。</span>
+            @endif
+            <a href="{{ route('learning', ['assessment' => $a->id]) }}" wire:navigate class="font-medium text-sky-700 hover:underline dark:text-sky-400">
+                実績を記録・比較 →
+            </a>
+        </div>
     @endif
 </div>

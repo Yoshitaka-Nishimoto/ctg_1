@@ -21,6 +21,7 @@
                             'review' => 'レビュー',
                             'relations' => '関係語彙',
                             'quality' => '品質・鮮度',
+                            'learning' => '学習・実績',
                             'ask' => '質問',
                             'okf.import' => 'OKF 取り込み',
                         ];

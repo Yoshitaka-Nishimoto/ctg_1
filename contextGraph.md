@@ -222,6 +222,7 @@
 | knowhow.verify | 人間がノウハウの内容・根拠を確認して検証済みにしたとき（D-0040） | human |
 | knowhow.refresh | 人間がノウハウを再確認し鮮度期限（`stale_after`）を延長したとき（D-0040） | human |
 | knowhow.flag_stale | 人間がノウハウを明示的に鮮度切れとしてマークしたとき（D-0040） | human |
+| outcome.record | 費用・リスク・利益の予想に対する実行結果・乖離・教訓を記録したとき（`is_precedent=true`、D-0041） | human |
 
 ### 3.4 ER 図
 
@@ -386,6 +387,15 @@ OKF v0.3 の `sources`・`verified`・`stale_after` の考え方を PostgreSQL �
 - **出典・根拠の品質シグナル（`sources`）**: `chat_unverified`（チャット由来かつ未検証）、`missing_evidence`（根拠が空）、`has_contradiction`（active な `contradicts` エッジあり）、`low_confidence`（確信度 < 0.65）を自動検出する。
 - **OKF Export / Import との統合**: Export は `verified` / `verified_at` / `stale_after` / `x-ctg-quality` を出力する。Import では `stale_after` を同期可能とし、`verified` は読み取り専用を維持する。`actor_type = agent` が `title` または `body` を更新した場合は `verified_at` を自動リセットして要再検証とする。
 - **実行手段・連携**: Artisan コマンド `ctg:quality-check`（`--filter=` / `--json`）、`/quality` 画面、`/knowhows`・`/knowhows/{id}` のバッジと更新フォーム、および `AskService`（`/ask` のプロンプトに検証・鮮度ラベルを付与、prompt_version v10）。
+
+### 4.11 意思決定の学習（第 4 段階、D-0041）
+
+LLM 本体の再学習を行わず、費用・リスク・利益の予想（`assessments`）と実際の実行結果（`assessment_outcomes`）の乖離を PostgreSQL に比較・蓄積し、次回の予想プロンプト（外部知識と評価ルール）へフィードバックする継続的学習サイクル（`App\Services\Okf\DecisionLearningService`）。
+
+- **実績記録（`assessment_outcomes`）**: 完了済み予想（`status = 'done'`）に対して、定性評価（`verdict`: `better / as_expected / worse / inconclusive`）、実績サマリ（必須）、教訓（10 字以上必須）、任意で予測値・実績値・単位（両方入力かつ予測値 ≠ 0 なら `variance_pct` を自動算出）を追記記録する（1 予想に複数回の経過観察を追記可）。
+- **前例化と類似検索**: 記録時に `outcome.record` の trace を `is_precedent = true` で保存して埋め込みを生成する（`PrecedentFinder` は `knowhow.link` / `review.*` のみに絞られているため関係付けとは混ざらない）。
+- **次回予想への自動フィードバック**: `ImpactAssessmentService` は予想生成時に同じ観点の類似した過去実績・教訓を最大 3 件取得してプロンプトへ注入し（`config('ctg.learning.inject_into_assessments')`、prompt_version v11）、参照した実績 ID を `assessment.generate` の `inputs.used_outcome_ids` に残す。
+- **OKF Export・可視化**: `OkfExporter` は `x-ctg-assessments[*].outcomes` として実績・教訓を出力する（Import 時は読み取り専用）。CLI `ctg:learning-report`（`--aspect=` / `--json`）、`/learning` 画面（観点別キャリブレーション集計・未記録予想からの入力・実績履歴）、および予想カード（`partials/assessment.blade.php`）から実績記録へアクセスできる。
 
 ---
 
@@ -882,3 +892,15 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 既存のエッジ裁定（`review.approve` 等）から `verified_at` を自動バックフィルする案（2 つのノウハウの関係を承認したことと、ノウハウ本体の事実性を検証したことは別判断のため）。`agent` の本文更新後も `verified_at` を残す案（未確認の AI 編集が人間検証済みとして扱われてしまう）。全カテゴリ一律 180 日固定にする案（AI・ツール系の鮮度劣化を見逃す）。
 - 影響: §3.1、§3.3、§4.10、`database/migrations/2026_12_27_000001_add_quality_columns_to_knowhows_table.php`、`Knowhow`、`config/ctg.php`（`quality`, `prompt_version=v10`）、`.env.example`、`KnowledgeQualityService`、`OkfExporter`、`OkfDiff`、`OkfValidator`、`OkfImporter`、`AskService`、`resources/prompts/knowledge_answerer.md`、`QualityCheckCommand`、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/⚡quality.blade.php`、`resources/views/pages/knowhows/⚡{index,show}.blade.php`、`CLAUDE.md`、`docs/`、テスト。
 - 前例参照: D-0002（追記のみ）、D-0023（質問応答のカバレッジ）、D-0037（チャットの未検証扱い）、D-0038・D-0039（OKF Export/Import）。
+
+### D-0041: OKF 第 4 段階として予測値と実行結果の比較蓄積による意思決定の学習を導入する（prompt_version v11）
+- 日付 / 判断者: 2026-12-27 / human（設計書を承認）+ agent（設計・実装）
+- 文脈: 費用・リスク・利益の予想機能（D-0024・D-0029）は予想を出すだけで、実行後の実績と比較して次回の見積もり精度を高める仕組みが無かった。`/sources/14` ノウハウ #172 に従い、LLM の再学習ではなく外部知識と評価ルールの改善による継続的学習ループを構築する。
+- 決定:
+  1. **`assessment_outcomes` テーブルを新設し、1 予想に対して複数回の実績を追記できるようにする。** 定性評価（`verdict`）・実績サマリ・教訓（10 字以上）を必須とし、数値ペア（`predicted_value` / `actual_value` / `unit`）は任意（両方入力時に `variance_pct` を自動算出）とする。
+  2. **`App\Services\Okf\DecisionLearningService` を新設し、記録時に `outcome.record` の trace（`is_precedent = true`、埋め込み付き）を保存する。** 観点別のキャリブレーション集計（`verdict` 分布・平均乖離率・根拠種別傾向）と、同じ観点の類似教訓検索（pgvector 類似度優先＋最新フォールバック）を提供する。
+  3. **`ImpactAssessmentService` に過去実績・教訓（最大 3 件）を自動注入する（`prompt_version = v11`）。** `impact_assessor.md` / `impact_assessor_source.md` に過去乖離の補正指示を追加し、使った実績 ID を `assessment.generate` の `inputs.used_outcome_ids` に記録する。`config('ctg.learning.inject_into_assessments')` で切替可能。
+  4. **OKF Export・CLI・Web UI へ統合する。** `OkfExporter` の `x-ctg-assessments[*].outcomes` に実績を出力し、`ctg:learning-report` コマンド、`/learning` 画面、および予想カード（`partials/assessment.blade.php`）からの導線を提供する。
+- 却下した案: 数値入力を必須にする案（リスクや定性利益は数値化できないケースが多い）。1 予想につき 1 実績に制限して上書きする案（経過観察の履歴と追記専用原則が失われる）。`assessments` テーブルに直接実績列を足す案（複数回の観察履歴と予測の分離が崩れる）。
+- 影響: §3.3、§4.11、`database/migrations/2026_12_27_000002_create_assessment_outcomes_table.php`、`AssessmentOutcome`、`Assessment`、`config/ctg.php`（`learning`, `prompt_version=v11`）、`.env.example`、`DecisionLearningService`、`ImpactAssessmentService`、`resources/prompts/impact_assessor*.md`、`OkfExporter`、`LearningReportCommand`、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/⚡learning.blade.php`、`resources/views/partials/assessment.blade.php`、`CLAUDE.md`、`docs/`、テスト。
+- 前例参照: D-0002（追記のみ）、D-0024・D-0029（`assessments`）、D-0038〜D-0040（OKF 第 1〜3 段階）。
