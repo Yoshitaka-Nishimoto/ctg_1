@@ -30,6 +30,7 @@ class Knowhow extends Model
             'embedding' => AsVector::class,
             'verified_at' => 'datetime',
             'stale_after' => 'date',
+            'visual_generated_at' => 'datetime',
         ];
     }
 
@@ -66,6 +67,28 @@ class Knowhow extends Model
     public function decisionTraces(): MorphMany
     {
         return $this->morphMany(DecisionTrace::class, 'subject');
+    }
+
+    public function hasDiagram(): bool
+    {
+        return is_string($this->diagram_mermaid) && trim($this->diagram_mermaid) !== '';
+    }
+
+    public function hasVisual(): bool
+    {
+        return is_string($this->visual_path) && trim($this->visual_path) !== '';
+    }
+
+    public function visualUrl(): ?string
+    {
+        if (! $this->hasVisual()) {
+            return null;
+        }
+
+        return route('knowhows.visual', array_filter([
+            'knowhow' => $this,
+            'v' => $this->visual_generated_at?->timestamp,
+        ]));
     }
 
     public function embeddingText(): string

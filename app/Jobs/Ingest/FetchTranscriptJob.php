@@ -70,7 +70,8 @@ class FetchTranscriptJob implements ShouldQueue
             );
 
             $source->update(['transcript_kind' => 'none']);
-            $this->stopChain($source, '字幕がないため要約できません（ASR は無効です）。');
+            $this->stopChain($source, '字幕がないため自動取得できませんでした。詳細画面から文字起こしや本文を貼り付けてください。');
+            $source->update(['status' => 'needs_text']);
 
             return;
         }
@@ -79,7 +80,9 @@ class FetchTranscriptJob implements ShouldQueue
         $lines = $parser->parse($vtt);
 
         if ($lines === []) {
-            $this->stopChain($source, "字幕トラック [{$choice['lang']}] が空でした。");
+            $source->update(['transcript_kind' => 'none']);
+            $this->stopChain($source, "字幕トラック [{$choice['lang']}] が空でした。詳細画面から文字起こしや本文を貼り付けてください。");
+            $source->update(['status' => 'needs_text']);
 
             return;
         }

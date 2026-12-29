@@ -33,7 +33,7 @@ class SegmentAndEmbedJob implements ShouldQueue
         $this->start($source, 'segmenting');
 
         $lines = json_decode(File::get(self::workDir($source).'/lines.json'), true, flags: JSON_THROW_ON_ERROR);
-        $segments = $segmenter->segment($lines, $source->isYoutube() ? null : "\n");
+        $segments = $segmenter->segment($lines, $source->usesParagraphPositions() ? "\n" : null);
 
         DB::transaction(function () use ($source, $segments) {
             // Re-ingest (P-008) replaces the segments; knowhow evidence keeps its own start/end times.

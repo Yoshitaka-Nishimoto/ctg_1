@@ -141,13 +141,19 @@ class Display
      *
      * @param  Collection<int, TranscriptSegment>  $segments  keyed by id, with source loaded
      */
-    public static function citations(string $html, Collection $segments): string
+    public static function citations(string $html, Collection $segments, ?int $fromAskTraceId = null): string
     {
-        $html = preg_replace_callback('/\[K(\d+)\]/', fn ($m) => sprintf(
-            '<a href="%s" class="font-mono text-sky-700 hover:underline dark:text-sky-400">[K%d]</a>',
-            e(route('knowhows.show', (int) $m[1])),
-            (int) $m[1],
-        ), $html);
+        $html = preg_replace_callback('/\[K(\d+)\]/', function ($m) use ($fromAskTraceId): string {
+            $params = $fromAskTraceId !== null
+                ? ['knowhow' => (int) $m[1], 'from_ask' => $fromAskTraceId]
+                : (int) $m[1];
+
+            return sprintf(
+                '<a href="%s" wire:navigate class="font-mono text-sky-700 hover:underline dark:text-sky-400">[K%d]</a>',
+                e(route('knowhows.show', $params)),
+                (int) $m[1],
+            );
+        }, $html);
 
         return preg_replace_callback('/\[S(\d+)\]/', function ($m) use ($segments) {
             $segment = $segments->get((int) $m[1]);

@@ -9,6 +9,7 @@ use App\Models\GraphEdge;
 use App\Models\Knowhow;
 use App\Models\TranscriptSegment;
 use App\Models\User;
+use App\Services\Ai\AiModelSettings;
 use App\Services\Okf\KnowledgeQualityService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -60,7 +61,7 @@ class AskService
         $all = $knowhows->concat($related)->unique('id')->values();
         $precedents = $this->precedents->find($vector, limit: 3);
 
-        $model = (string) config('ctg.summary_model');
+        $model = app(AiModelSettings::class)->summaryModel();
         $response = (new KnowledgeAnswerer)->prompt(
             $this->buildPrompt($question, $all, $edges, $segments, $precedents),
             provider: config('ctg.text_provider'),
@@ -90,6 +91,8 @@ class AskService
             inputs: [
                 'question' => $question,
                 'coverage' => $answer['coverage'],
+                'answer_md' => (string) ($answer['answer_md'] ?? ''),
+                'cautions' => array_values($answer['cautions'] ?? []),
                 'asked_by' => $user?->id,
                 'offered_knowhow_ids' => $all->pluck('id')->all(),
                 'offered_segment_ids' => $segments->pluck('id')->all(),
@@ -107,6 +110,73 @@ class AskService
             'knowhows' => $all->keyBy('id'),
             'segments' => $segments->keyBy('id'),
             'trace' => $trace,
+            'has_answer' => true,
+        ];
+    }
+
+    /**
+     * Recent question-answering traces (newest first).
+     *
+     * @return Collection<int, DecisionTrace>
+     */
+    public function history(int $limit = 30): Collection
+    {
+        return DecisionTrace::query()
+            ->where('action', 'answer.generate')
+            ->latest('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * Reconstruct a past answer view from a stored answer.generate trace.
+     *
+     * @return array{answer: array, knowhows: Collection<int, Knowhow>, segments: Collection<int, TranscriptSegment>, trace: DecisionTrace, has_answer: bool}|null
+     */
+    public function findHistory(int $traceId): ?array
+    {
+        $trace = DecisionTrace::query()
+            ->where('action', 'answer.generate')
+            ->find($traceId);
+
+        if (! $trace) {
+            return null;
+        }
+
+        $inputs = is_array($trace->inputs) ? $trace->inputs : [];
+        $usedKnowhowIds = array_values(array_map('intval', $inputs['used_knowhow_ids'] ?? []));
+        $usedSegmentIds = array_values(array_map('intval', $inputs['used_segment_ids'] ?? []));
+        $offeredSegmentIds = array_values(array_map('intval', $inputs['offered_segment_ids'] ?? []));
+
+        $knowhows = $usedKnowhowIds === []
+            ? collect()
+            : Knowhow::query()->with('source')->whereKey($usedKnowhowIds)->get()->keyBy('id');
+
+        $segmentIds = array_values(array_unique(array_merge($usedSegmentIds, $offeredSegmentIds)));
+        $segments = $segmentIds === []
+            ? collect()
+            : TranscriptSegment::query()->with('source')->whereKey($segmentIds)->get()->keyBy('id');
+
+        $coverage = $inputs['coverage'] ?? ($trace->outcome === 'applied' ? 'partial' : 'none');
+        if (! in_array($coverage, ['full', 'partial', 'none'], true)) {
+            $coverage = 'partial';
+        }
+
+        $hasAnswer = array_key_exists('answer_md', $inputs);
+
+        return [
+            'answer' => [
+                'coverage' => $coverage,
+                'answerable' => $coverage !== 'none',
+                'answer_md' => (string) ($inputs['answer_md'] ?? ''),
+                'cautions' => array_values($inputs['cautions'] ?? []),
+                'used_knowhow_ids' => $usedKnowhowIds,
+                'used_segment_ids' => $usedSegmentIds,
+            ],
+            'knowhows' => $knowhows,
+            'segments' => $segments,
+            'trace' => $trace,
+            'has_answer' => $hasAnswer,
         ];
     }
 

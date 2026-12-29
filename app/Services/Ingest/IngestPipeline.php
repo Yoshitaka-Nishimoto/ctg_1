@@ -17,7 +17,7 @@ class IngestPipeline
         $sourceId = $source->id;
 
         Bus::chain([
-            $source->isYoutube() ? new FetchTranscriptJob($source) : new FetchPageJob($source),
+            ($source->isYoutube() && $source->pasted_text === null) ? new FetchTranscriptJob($source) : new FetchPageJob($source),
             new SegmentAndEmbedJob($source),
         ])->catch(function (Throwable $e) use ($sourceId) {
             Source::whereKey($sourceId)->update([

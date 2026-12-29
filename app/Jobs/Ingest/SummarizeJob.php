@@ -10,6 +10,7 @@ use App\Models\Knowhow;
 use App\Models\Source;
 use App\Models\Summary;
 use App\Models\TranscriptSegment;
+use App\Services\Ai\AiModelSettings;
 use App\Services\ContextGraph\ConceptResolver;
 use App\Services\ContextGraph\DecisionRecorder;
 use App\Services\ContextGraph\EdgeWriter;
@@ -46,8 +47,9 @@ class SummarizeJob implements ShouldQueue
             return;
         }
 
-        $model = (string) config('ctg.summary_model');
-        $response = (new VideoSummarizer($source->kind))->prompt(
+        $model = app(AiModelSettings::class)->summaryModel();
+        $summarizerKind = $source->usesParagraphPositions() ? ($source->isYoutube() ? 'web' : $source->kind) : 'youtube';
+        $response = (new VideoSummarizer($summarizerKind))->prompt(
             $this->buildPrompt($source, $segments),
             provider: config('ctg.text_provider'),
             model: $model,
@@ -62,15 +64,16 @@ class SummarizeJob implements ShouldQueue
 
     private function buildPrompt(Source $source, Collection $segments): string
     {
-        $lines = $segments->map(fn (TranscriptSegment $s) => sprintf('[%d|%s] %s', $s->seq, $source->isYoutube() ? $this->mmss($s->start_sec) : $source->positionLabel($s->start_sec), $s->text));
+        $usesParagraphs = $source->usesParagraphPositions();
+        $lines = $segments->map(fn (TranscriptSegment $s) => sprintf('[%d|%s] %s', $s->seq, $usesParagraphs ? $source->positionLabel($s->start_sec) : $this->mmss($s->start_sec), $s->text));
 
         return implode("\n", [
             "タイトル: {$source->title}",
             ($source->isYoutube() ? 'チャンネル' : 'サイト名').": {$source->channel}",
             '説明文の冒頭: '.mb_substr((string) ($source->metadata['description'] ?? ''), 0, 500),
-            ...($source->isYoutube() ? ["字幕の言語: {$source->language}（{$source->transcript_kind}）"] : []),
+            ...($source->isYoutube() && ! $usesParagraphs ? ["字幕の言語: {$source->language}（{$source->transcript_kind}）"] : []),
             '',
-            $source->isYoutube() ? '## 字幕セグメント' : '## 本文のセグメント',
+            $usesParagraphs ? '## 本文のセグメント' : '## 字幕セグメント',
             ...$lines,
         ]);
     }
@@ -134,6 +137,7 @@ class SummarizeJob implements ShouldQueue
                 'source_id' => $source->id,
                 'title' => mb_substr($k['title'], 0, 200),
                 'body' => $k['body'],
+                'diagram_mermaid' => $this->normalizeMermaid($k['diagram_mermaid'] ?? null),
                 'category' => mb_substr($k['category'] ?: 'その他', 0, 64),
                 'tags' => array_values(array_unique($k['tags'] ?? [])),
                 'evidence' => $evidence,
@@ -189,6 +193,25 @@ class SummarizeJob implements ShouldQueue
         }
 
         return ['knowhows' => array_values($knowhows), 'concepts' => array_values($conceptModels)];
+    }
+
+    private function normalizeMermaid(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        // Strip accidental ```mermaid ... ``` fences if the model included them.
+        if (preg_match('/^```(?:mermaid)?\s*\R(.*?)\R```$/s', $trimmed, $m) === 1) {
+            $trimmed = trim($m[1]);
+        }
+
+        return $trimmed === '' ? null : $trimmed;
     }
 
     private function mmss(float $seconds): string

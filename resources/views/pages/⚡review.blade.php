@@ -315,16 +315,56 @@ new #[Title('レビュー')] class extends Component
                 $newToCandidate = ($t->inputs['direction'] ?? 'new_to_candidate') !== 'candidate_to_new';
                 $left = $newToCandidate ? $item['subject'] : $item['candidate'];
                 $right = $newToCandidate ? $item['candidate'] : $item['subject'];
+                $confidencePct = (int) round(((float) $t->confidence) * 100);
+                $similarityPct = (int) round(((float) ($t->inputs['similarity'] ?? 0)) * 100);
+                $relationKey = (string) ($t->inputs['relation'] ?? '');
+                $relationBadgeClass = match ($relationKey) {
+                    'contradicts' => 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200',
+                    'duplicate_of' => 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+                    default => 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+                };
             @endphp
+
+            <div class="mb-3 flex flex-wrap items-center gap-4 text-xs text-zinc-500">
+                <div class="flex items-center gap-2">
+                    <span>確信度</span>
+                    <div class="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                        <div class="h-full rounded-full bg-sky-500" style="width: {{ max(0, min(100, $confidencePct)) }}%"></div>
+                    </div>
+                    <span class="tabular-nums">{{ $confidencePct }}%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span>類似度</span>
+                    <div class="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                        <div class="h-full rounded-full bg-emerald-500" style="width: {{ max(0, min(100, $similarityPct)) }}%"></div>
+                    </div>
+                    <span class="tabular-nums">{{ $similarityPct }}%</span>
+                </div>
+            </div>
+
             <div class="grid gap-3 md:grid-cols-[1fr_auto_1fr]">
                 @foreach ([$left, null, $right] as $i => $k)
                     @if ($i === 1)
-                        <div class="self-center text-center text-sm font-medium text-zinc-500">{{ $label }}<br>→</div>
+                        <div class="flex flex-col items-center justify-center self-center px-1 text-center">
+                            <span class="rounded-full border px-2.5 py-0.5 text-xs font-semibold {{ $relationBadgeClass }}">{{ $label }}</span>
+                            <span class="mt-1 text-base text-zinc-400">→</span>
+                        </div>
                     @elseif ($k)
-                        <div class="rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-950">
+                        <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm dark:border-zinc-800 dark:bg-zinc-950">
                             <a href="{{ route('knowhows.show', $k) }}" wire:navigate class="font-semibold hover:underline">{{ $k->title }}</a>
-                            <p class="mt-1 text-zinc-600 dark:text-zinc-400">{{ $k->body }}</p>
-                            <p class="mt-1 text-xs text-zinc-500">出典: {{ $k->source?->title }}</p>
+                            <div class="md-body mt-1.5 text-xs">{!! Display::markdown($k->body) !!}</div>
+                            @if ($k->hasVisual())
+                                <a href="{{ $k->visualUrl() }}" target="_blank" rel="noopener" class="mt-2 block overflow-hidden rounded-md border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+                                    <img src="{{ $k->visualUrl() }}" alt="「{{ $k->title }}」の図解画像" class="max-h-40 w-full object-contain" loading="lazy">
+                                </a>
+                            @endif
+                            @if ($k->hasDiagram())
+                                <details class="mt-2">
+                                    <summary class="cursor-pointer text-xs font-medium text-sky-700 hover:underline dark:text-sky-400">図解（Mermaid）を表示</summary>
+                                    <x-mermaid-diagram :code="$k->diagram_mermaid" class="mt-1.5" />
+                                </details>
+                            @endif
+                            <p class="mt-2 text-xs text-zinc-500">出典: {{ $k->source?->title }}</p>
                         </div>
                     @else
                         <div class="rounded-lg bg-zinc-50 p-3 text-sm text-zinc-500 dark:bg-zinc-950">（対象が見つかりません）</div>

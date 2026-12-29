@@ -23,6 +23,8 @@ return [
     'text_provider' => env('AI_TEXT_PROVIDER', 'gemini'),
     'summary_model' => env('AI_SUMMARY_MODEL', 'gemini-4-hydrogen'),
     'fast_model' => env('AI_FAST_MODEL', 'gemini-3.1-flash-lite'),
+    'image_provider' => env('AI_IMAGE_PROVIDER', 'gemini'),
+    'image_model' => env('AI_IMAGE_MODEL') ?: null,
 
     // P-002: similarity at or above this + "duplicate" verdict goes to review
     'dup_review_threshold' => 0.88,
@@ -108,6 +110,7 @@ return [
     // v9 (D-0037): page_summarizer prompt; the other prompts speak of sources, not only videos
     // v10 (D-0040): knowledge_answerer receives verified / freshness labels on know-how
     // v11 (D-0041): impact_assessor prompts incorporate past execution outcomes and calibration lessons
-    'prompt_version' => 'v11',
+    // v12 (D-0045): summarizer prompts support Markdown tables and Mermaid diagrams for summaries and know-how
+    'prompt_version' => 'v12',
 
 ];

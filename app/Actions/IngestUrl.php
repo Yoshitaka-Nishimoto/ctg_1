@@ -30,8 +30,9 @@ class IngestUrl
      *
      * @throws \InvalidArgumentException
      */
-    public function __invoke(string $url, ?User $user = null, bool $reingest = false): array
+    public function __invoke(string $url, ?User $user = null, bool $reingest = false, ?string $genre = null): array
     {
+        $genre = ($genre !== null && $genre !== '' && array_key_exists($genre, Source::GENRES)) ? $genre : null;
         ['kind' => $kind, 'video_id' => $videoId, 'url' => $canonical] = $this->classifier->classify($url);
 
         $existing = $videoId !== null
@@ -58,11 +59,17 @@ class IngestUrl
         $status = $waitsForText ? 'needs_text' : 'queued';
 
         if ($existing) {
-            $existing->update(['status' => $status, 'error' => null, 'submitted_by' => $user?->id ?? $existing->submitted_by]);
+            $existing->update([
+                'status' => $status,
+                'error' => null,
+                'submitted_by' => $user?->id ?? $existing->submitted_by,
+                ...($genre !== null ? ['genre' => $genre] : []),
+            ]);
             $source = $existing;
         } else {
             $source = Source::create([
                 'kind' => $kind,
+                'genre' => $genre,
                 'url' => $canonical,
                 'video_id' => $videoId,
                 'status' => $status,

@@ -4,6 +4,7 @@ use App\Models\DecisionTrace;
 use App\Models\GraphEdge;
 use App\Models\Knowhow;
 use App\Models\RelationType;
+use App\Services\Ai\KnowhowVisualService;
 use App\Services\ContextGraph\GraphQuery;
 use App\Services\ContextGraph\PolicyGate;
 use App\Services\ContextGraph\ReviewService;
@@ -12,11 +13,16 @@ use App\Services\Okf\OkfExporter;
 use App\Support\Display;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('ノウハウの詳細')] class extends Component
 {
     public Knowhow $knowhow;
+
+    /** When visited from /ask, links back to that specific answer trace. */
+    #[Url(as: 'from_ask')]
+    public ?int $fromAsk = null;
 
     // "Add a relation" form (D-0028)
     public string $linkQuery = '';
@@ -36,6 +42,10 @@ new #[Title('ノウハウの詳細')] class extends Component
     public ?string $notice = null;
 
     public ?string $okfNotice = null;
+
+    public ?string $visualNotice = null;
+
+    public ?string $visualError = null;
 
     public string $qualityReason = '';
 
@@ -93,6 +103,32 @@ new #[Title('ノウハウの詳細')] class extends Component
             'OKF を出力しました（%s）。',
             $exporter->relativePathForKnowhow($this->knowhow),
         );
+    }
+
+    /** Generate an on-demand AI visual diagram image for this know-how (D-0045). */
+    public function generateVisual(): void
+    {
+        $this->visualNotice = null;
+        $this->visualError = null;
+
+        try {
+            $this->knowhow = app(KnowhowVisualService::class)
+                ->generateForKnowhow($this->knowhow, auth()->user())
+                ->load('source', 'mergedInto', 'verifier');
+            unset($this->traces);
+            $this->visualNotice = '図解画像を生成しました。';
+        } catch (Throwable $e) {
+            report($e);
+            $this->visualError = '図解画像の生成に失敗しました: '.$e->getMessage();
+        }
+    }
+
+    public function removeVisual(): void
+    {
+        app(KnowhowVisualService::class)->removeForKnowhow($this->knowhow);
+        $this->knowhow = $this->knowhow->fresh(['source', 'mergedInto', 'verifier']);
+        $this->visualNotice = '図解画像を削除しました。';
+        $this->visualError = null;
     }
 
     /** Relations a human may add between two know-hows (duplicate_of goes through /review). */
@@ -244,7 +280,15 @@ new #[Title('ノウハウの詳細')] class extends Component
 
 <div class="space-y-8">
     <header>
-        <a href="{{ route('knowhows.index') }}" wire:navigate class="text-sm text-zinc-500 hover:underline">← ノウハウ一覧</a>
+        <div class="flex flex-wrap items-center gap-4 text-sm">
+            @if ($fromAsk !== null && $fromAsk > 0)
+                <a href="{{ route('ask', ['trace' => $fromAsk]) }}" wire:navigate class="font-medium text-sky-700 hover:underline dark:text-sky-400">← 質問の回答（#{{ $fromAsk }}）へ戻る</a>
+                <span class="text-zinc-300 dark:text-zinc-700">|</span>
+                <a href="{{ route('knowhows.index') }}" wire:navigate class="text-zinc-500 hover:underline">ノウハウ一覧</a>
+            @else
+                <a href="{{ route('knowhows.index') }}" wire:navigate class="text-zinc-500 hover:underline">← ノウハウ一覧</a>
+            @endif
+        </div>
         <h1 class="mt-2 text-2xl font-semibold">{{ $knowhow->title }}</h1>
         <p class="mt-1 text-sm text-zinc-500">
             {{ $knowhow->category }} · 確信度 {{ number_format($knowhow->confidence, 2) }} ·
@@ -276,6 +320,11 @@ new #[Title('ノウハウの詳細')] class extends Component
             @endforeach
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" wire:click="generateVisual" wire:loading.attr="disabled" wire:target="generateVisual"
+                    class="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+                <span wire:loading.remove wire:target="generateVisual">{{ $knowhow->hasVisual() ? '図解画像を再生成' : '図解画像を生成' }}</span>
+                <span wire:loading wire:target="generateVisual">図解画像を生成中…</span>
+            </button>
             <button type="button" wire:click="exportOkf" wire:loading.attr="disabled" wire:target="exportOkf"
                     class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
                 OKF 出力
@@ -285,6 +334,12 @@ new #[Title('ノウハウの詳細')] class extends Component
                 OKF ダウンロード
             </a>
         </div>
+        @if ($visualNotice)
+            <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $visualNotice }}</p>
+        @endif
+        @if ($visualError)
+            <p class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{{ $visualError }}</p>
+        @endif
         @if ($okfNotice)
             <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $okfNotice }}</p>
         @endif
@@ -296,7 +351,27 @@ new #[Title('ノウハウの詳細')] class extends Component
     </header>
 
     <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-        <p class="text-zinc-800 dark:text-zinc-200">{{ $knowhow->body }}</p>
+        <div class="md-body text-sm">{!! Display::markdown($knowhow->body) !!}</div>
+
+        @if ($knowhow->hasDiagram())
+            <x-mermaid-diagram :code="$knowhow->diagram_mermaid" title="図解（Mermaid）" class="mt-5" />
+        @endif
+
+        @if ($knowhow->hasVisual())
+            <div class="mt-5 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+                    <span>AI 図解画像（{{ Display::datetime($knowhow->visual_generated_at) }} 生成）</span>
+                    <div class="flex items-center gap-3">
+                        <a href="{{ $knowhow->visualUrl() }}" target="_blank" rel="noopener" class="text-sky-700 hover:underline dark:text-sky-400">別タブで拡大 ↗</a>
+                        <button type="button" wire:click="removeVisual" class="text-rose-600 hover:underline dark:text-rose-400">削除</button>
+                    </div>
+                </div>
+                <a href="{{ $knowhow->visualUrl() }}" target="_blank" rel="noopener" class="block">
+                    <img src="{{ $knowhow->visualUrl() }}" alt="「{{ $knowhow->title }}」の図解画像" class="mx-auto max-h-[520px] w-full bg-white object-contain dark:bg-zinc-900">
+                </a>
+            </div>
+        @endif
+
         <div class="mt-3 flex flex-wrap gap-2 text-xs">
             @foreach ($knowhow->tags ?? [] as $t)
                 <a href="{{ route('knowhows.index', ['tag' => $t]) }}" wire:navigate class="rounded bg-zinc-100 px-1.5 hover:bg-sky-100 dark:bg-zinc-800">#{{ $t }}</a>

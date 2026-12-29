@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\KnowhowVisualController;
 use App\Http\Controllers\OkfExportController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,10 +14,12 @@ Route::middleware('auth')->group(function () {
     Route::livewire('/knowhows', 'pages::knowhows.index')->name('knowhows.index');
     Route::livewire('/knowhows/{knowhow}', 'pages::knowhows.show')->name('knowhows.show');
     Route::get('/knowhows/{knowhow}/okf', [OkfExportController::class, 'knowhow'])->name('knowhows.okf');
+    Route::get('/knowhows/{knowhow}/visual', [KnowhowVisualController::class, 'show'])->name('knowhows.visual');
     Route::livewire('/review', 'pages::review')->name('review');
     Route::livewire('/relations', 'pages::relations')->name('relations');
     Route::livewire('/ask', 'pages::ask')->name('ask');
     Route::livewire('/quality', 'pages::quality')->name('quality');
     Route::livewire('/learning', 'pages::learning')->name('learning');
+    Route::livewire('/ai-usage', 'pages::ai-usage.index')->name('ai-usage.index');
     Route::livewire('/okf/import', 'pages::okf.import')->name('okf.import');
 });

@@ -23,8 +23,8 @@ class PasteSourceText
     /** @throws DomainException when the source takes no pasted text now, or the text is unusable */
     public function __invoke(Source $source, string $text, ?string $title = null, ?User $user = null): void
     {
-        if ($source->isYoutube()) {
-            throw new DomainException('動画には本文を貼り付けられません。');
+        if (! $source->canAcceptPastedText()) {
+            throw new DomainException('字幕を取得済みの動画には本文を貼り付けられません。');
         }
 
         $text = WebPageClient::normalizeText($text);

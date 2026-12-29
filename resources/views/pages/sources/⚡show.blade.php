@@ -62,6 +62,21 @@ new #[Title('取り込み詳細')] class extends Component
         );
     }
 
+    /** Update the source genre immediately (D-0043). */
+    public function setGenre(string $genre): void
+    {
+        $this->resetErrorBag('genre');
+
+        if ($genre !== '' && ! array_key_exists($genre, Source::GENRES)) {
+            $this->addError('genre', '選べないジャンルです。');
+
+            return;
+        }
+
+        $this->source->update(['genre' => $genre !== '' ? $genre : null]);
+        $this->source->refresh();
+    }
+
     /** Start the summary, know-how extraction and linking; again = a new version (D-0036, P-008). */
     public function analyze(): void
     {
@@ -170,14 +185,24 @@ new #[Title('取り込み詳細')] class extends Component
             @if ($source->channel) · {{ $source->channel }} @endif
             @if ($source->published_at) · {{ $source->published_at->format('Y-m-d') }} @endif
             @if ($source->duration_sec) · {{ Display::mmss($source->duration_sec) }} @endif
-            @if ($source->isYoutube())
-                · 字幕: {{ $source->language }}（{{ $source->transcript_kind }}）
+            @if ($source->isYoutube() && $source->transcript_kind !== 'pasted')
+                · 字幕: {{ $source->language ?: 'なし' }}（{{ $source->transcript_kind ?: '未取得' }}）
             @elseif ($source->transcript_kind)
                 · 本文: {{ $source->transcript_kind === 'pasted' ? '貼り付け' : 'ページから取得' }}
             @endif
             · <a href="{{ $source->url }}" target="_blank" rel="noopener" class="text-sky-700 hover:underline dark:text-sky-400">{{ $source->isYoutube() ? 'YouTube で見る' : '元のページを開く' }}</a>
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-zinc-500">
+                <span>ジャンル</span>
+                <select wire:change="setGenre($event.target.value)" aria-label="ジャンル"
+                        class="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                    <option value="" @selected($source->genre === null)>選択無し</option>
+                    @foreach (Source::GENRES as $key => $label)
+                        <option value="{{ $key }}" @selected($source->genre === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
             <button type="button" wire:click="exportOkf" wire:loading.attr="disabled" wire:target="exportOkf"
                     class="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
                 OKF 出力
@@ -187,6 +212,7 @@ new #[Title('取り込み詳細')] class extends Component
                 OKF ダウンロード
             </a>
         </div>
+        @error('genre') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
         @if ($okfNotice)
             <p class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $okfNotice }}</p>
         @endif
@@ -228,17 +254,21 @@ new #[Title('取り込み詳細')] class extends Component
         </div>
     </section>
 
-    @unless ($source->isYoutube())
-        <details @if ($source->status === 'needs_text') open @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-            <summary class="cursor-pointer text-lg font-semibold">本文を貼り付ける</summary>
+    @if ($source->canAcceptPastedText())
+        <details @if ($source->status === 'needs_text' || ($source->isYoutube() && $source->transcript_kind === 'none')) open @endif class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+            <summary class="cursor-pointer text-lg font-semibold">{{ $source->isYoutube() ? '文字起こし・本文を貼り付ける' : '本文を貼り付ける' }}</summary>
             <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                チャットや、ログインが必要なページは、サーバーから読めません。元のページで全体を選択（Ctrl+A）してコピーし、ここに貼り付けてください。
+                @if ($source->isYoutube())
+                    この動画は字幕を自動取得できませんでした。文字起こしテキストや要約したい本文をここに貼り付けて取り込むと、分析・要約できるようになります。
+                @else
+                    チャットや、ログインが必要なページは、サーバーから読めません。元のページで全体を選択（Ctrl+A）してコピーし、ここに貼り付けてください。
+                @endif
                 貼り付けた本文は保存され、検索用データの作成と分析のために Gemini に送られます。パスワードや個人情報は、貼り付ける前に消してください。
             </p>
             <form wire:submit="paste" class="mt-3 space-y-2">
                 <input type="text" wire:model="pastedTitle" maxlength="250" placeholder="タイトル（任意。空欄なら今のまま）"
                        class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950">
-                <textarea wire:model="pastedText" rows="10" maxlength="{{ WebPageClient::MAX_TEXT_CHARS }}" placeholder="本文"
+                <textarea wire:model="pastedText" rows="10" maxlength="{{ WebPageClient::MAX_TEXT_CHARS }}" placeholder="{{ $source->isYoutube() ? '文字起こし・本文' : '本文' }}"
                           class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"></textarea>
                 @error('pastedText') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
                 <button type="submit" wire:loading.attr="disabled" wire:target="paste" @disabled($source->isRunning())
@@ -247,7 +277,7 @@ new #[Title('取り込み詳細')] class extends Component
                 </button>
             </form>
         </details>
-    @endunless
+    @endif
 
     @if ($summary = $source->currentSummary)
         <section class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">

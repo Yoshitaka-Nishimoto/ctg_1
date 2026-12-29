@@ -43,7 +43,8 @@ class VideoSummarizer implements Agent, HasStructuredOutput
             ]))->required(),
             'knowhows' => $schema->array()->items($schema->object([
                 'title' => $schema->string()->description('命令形または名詞句の簡潔なタイトル')->required(),
-                'body' => $schema->string()->description('何を・いつ・なぜ・どうやって')->required(),
+                'body' => $schema->string()->description('何を・いつ・なぜ・どうやって（比較や手順は Markdown の箇条書きや表を使ってよい）')->required(),
+                'diagram_mermaid' => $schema->string()->description('構造・フロー・役割分担を図解する Mermaid コード（flowchart LR/TD や sequenceDiagram 等、フェンス記号なし）。図にする必然性がなければ空文字')->required(),
                 'category' => $schema->string()->description('例: 設計, 運用, 学習法, ツール, ビジネス')->required(),
                 'tags' => $schema->array()->items($schema->string())->required(),
                 'evidence_segment_seqs' => $schema->array()->items($schema->integer())->description('根拠のセグメント番号（入力の [seq|位置] の seq）')->required(),

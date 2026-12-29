@@ -17,6 +17,16 @@ class Source extends Model
 {
     public const KIND_LABELS = ['youtube' => '動画', 'web' => 'Web ページ', 'chat' => 'チャット'];
 
+    public const GENRES = [
+        'ai' => 'AI関連',
+        'video' => '動画関連',
+        'investment' => '投資',
+        'health' => '健康',
+        'food' => '食事',
+        'table_tennis' => '卓球',
+        'other' => 'その他',
+    ];
+
     /**
      * `ready`: ingested, waiting for a human to start the analysis (D-0036).
      * `needs_text`: the server cannot read the page, waiting for pasted text (D-0037).
@@ -83,16 +93,41 @@ class Source extends Model
         return self::KIND_LABELS[$this->kind] ?? $this->kind;
     }
 
+    public function genreLabel(): string
+    {
+        return $this->genre === null ? '選択無し' : (self::GENRES[$this->genre] ?? $this->genre);
+    }
+
     /** Title, or something that still identifies the source before it is fetched. */
     public function label(): string
     {
         return (string) ($this->title ?? $this->video_id ?? $this->url);
     }
 
+    /** Whether this source accepts manually pasted text (pages, chats, or videos without subtitles, D-0047). */
+    public function canAcceptPastedText(): bool
+    {
+        if (! $this->isYoutube()) {
+            return true;
+        }
+
+        return $this->status === 'needs_text'
+            || in_array($this->transcript_kind, ['none', 'pasted'], true)
+            || $this->pasted_text !== null;
+    }
+
+    /** Whether segment positions represent paragraph numbers rather than video seconds. */
+    public function usesParagraphPositions(): bool
+    {
+        return ! $this->isYoutube() || $this->transcript_kind === 'pasted';
+    }
+
     /** Whether the detail page has something to do or show (a video still being ingested has nothing). */
     public function hasDetailPage(): bool
     {
-        return ! $this->isYoutube() || in_array($this->status, ['ready', 'done'], true);
+        return ! $this->isYoutube()
+            || in_array($this->status, ['ready', 'done', 'needs_text'], true)
+            || ($this->status === 'failed' && $this->transcript_kind === 'none');
     }
 
     /**
@@ -102,6 +137,7 @@ class Source extends Model
     public function linkAt(int|float|null $position, ?string $quote = null): string
     {
         return match (true) {
+            $this->isYoutube() && $this->transcript_kind === 'pasted' => $this->watchUrl(null),
             $this->isYoutube() => $this->watchUrl($position),
             $this->kind === 'web' && filled($quote) => $this->url.'#:~:text='.str_replace('-', '%2D', rawurlencode($quote)),
             default => $this->url,
@@ -111,7 +147,7 @@ class Source extends Model
     /** start_sec / end_sec for people: a time in a video, a paragraph number elsewhere. */
     public function positionLabel(int|float|null $position): string
     {
-        return $this->isYoutube() ? '▶ '.Display::mmss($position) : '段落 '.(int) $position;
+        return $this->usesParagraphPositions() ? '段落 '.(int) $position : '▶ '.Display::mmss($position);
     }
 
     /** YouTube link to a given second (P-007: send users to the original video). */

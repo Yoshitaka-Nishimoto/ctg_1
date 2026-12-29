@@ -179,16 +179,51 @@ class WebSourceTest extends TestCase
         Http::assertSent(fn (Request $request) => $request->url() === 'https://example.com/post');
     }
 
-    public function test_a_video_takes_no_pasted_text(): void
+    public function test_a_video_with_subtitles_takes_no_pasted_text(): void
     {
-        $video = Source::create(['url' => 'https://www.youtube.com/watch?v=paste000001', 'video_id' => 'paste000001', 'status' => 'failed']);
+        $video = Source::create([
+            'url' => 'https://www.youtube.com/watch?v=paste000001',
+            'video_id' => 'paste000001',
+            'status' => 'ready',
+            'transcript_kind' => 'manual',
+        ]);
 
         Livewire::actingAs($this->user)->test('pages::sources.show', ['source' => $video])
-            ->assertDontSee('本文を貼り付ける')
+            ->assertDontSee('文字起こし・本文を貼り付ける')
             ->set('pastedText', '本文')
             ->call('paste')
             ->assertHasErrors('pastedText');
 
         $this->assertNull($video->fresh()->pasted_text);
+    }
+
+    public function test_a_video_without_subtitles_accepts_pasted_text_and_analyzes(): void
+    {
+        $this->fakeSummarizer();
+
+        $video = Source::create([
+            'url' => 'https://www.youtube.com/watch?v=OmO8IKC-85g',
+            'video_id' => 'OmO8IKC-85g',
+            'title' => '字幕なし動画',
+            'status' => 'failed',
+            'transcript_kind' => 'none',
+        ]);
+
+        $this->assertTrue($video->hasDetailPage());
+        $this->assertTrue($video->canAcceptPastedText());
+
+        Livewire::actingAs($this->user)->test('pages::sources.show', ['source' => $video])
+            ->assertSee('文字起こし・本文を貼り付ける')
+            ->set('pastedText', "段落1: 粒高対策の基本。\n\n段落2: 判断したその場で記録する。")
+            ->call('paste')
+            ->assertHasNoErrors()
+            ->assertSee('未分析')
+            ->call('analyze')
+            ->assertSee('判断はその場で残す');
+
+        $video->refresh();
+        $this->assertSame(['done', 'pasted'], [$video->status, $video->transcript_kind]);
+        $this->assertSame('段落 1', $video->positionLabel(1));
+        $this->assertSame('https://www.youtube.com/watch?v=OmO8IKC-85g', $video->linkAt(1));
     }
 }

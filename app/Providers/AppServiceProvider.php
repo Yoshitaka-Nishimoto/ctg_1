@@ -7,8 +7,16 @@ use App\Models\Knowhow;
 use App\Models\Source;
 use App\Models\Summary;
 use App\Models\User;
+use App\Services\Ai\AiUsageRecorder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events\AgentFailed;
+use Laravel\Ai\Events\AgentPrompted;
+use Laravel\Ai\Events\EmbeddingsFailed;
+use Laravel\Ai\Events\EmbeddingsGenerated;
+use Laravel\Ai\Events\ImageFailed;
+use Laravel\Ai\Events\ImageGenerated;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -34,5 +42,12 @@ class AppServiceProvider extends ServiceProvider
             'concept' => Concept::class,
             'user' => User::class,
         ]);
+
+        Event::listen(AgentPrompted::class, [AiUsageRecorder::class, 'recordPrompted']);
+        Event::listen(AgentFailed::class, [AiUsageRecorder::class, 'recordFailed']);
+        Event::listen(EmbeddingsGenerated::class, [AiUsageRecorder::class, 'recordEmbeddingsGenerated']);
+        Event::listen(EmbeddingsFailed::class, [AiUsageRecorder::class, 'recordEmbeddingsFailed']);
+        Event::listen(ImageGenerated::class, [AiUsageRecorder::class, 'recordImageGenerated']);
+        Event::listen(ImageFailed::class, [AiUsageRecorder::class, 'recordImageFailed']);
     }
 }

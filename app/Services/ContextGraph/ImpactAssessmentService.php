@@ -11,6 +11,7 @@ use App\Models\Knowhow;
 use App\Models\Source;
 use App\Models\TranscriptSegment;
 use App\Models\User;
+use App\Services\Ai\AiModelSettings;
 use App\Services\Okf\DecisionLearningService;
 use DomainException;
 use Illuminate\Support\Collection;
@@ -198,7 +199,7 @@ class ImpactAssessmentService
     {
         $webSearch = (bool) config('ctg.assessment.web_search');
         $maxSearches = (int) config('ctg.assessment.max_searches');
-        $model = (string) config('ctg.summary_model');
+        $model = app(AiModelSettings::class)->summaryModel();
 
         try {
             $response = (new ImpactAssessor($assessment->aspect, $webSearch, $maxSearches, $prompt))->prompt(

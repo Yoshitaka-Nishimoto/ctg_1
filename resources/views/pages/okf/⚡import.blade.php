@@ -1,6 +1,9 @@
 <?php
 
+use App\Services\Okf\OkfExporter;
 use App\Services\Okf\OkfImporter;
+use Illuminate\Support\Facades\File;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -19,6 +22,13 @@ new #[Title('OKF 取り込み')] class extends Component
 
     public string $reason = '';
 
+    /** all | changed | unchanged */
+    public string $listFilter = 'all';
+
+    public ?string $selectedFile = null;
+
+    public ?string $syncNotice = null;
+
     /** @var array<string, mixed>|null */
     public ?array $previewData = null;
 
@@ -36,8 +46,77 @@ new #[Title('OKF 取り込み')] class extends Component
         ]);
 
         $this->markdown = (string) file_get_contents($this->upload->getRealPath());
+        $this->selectedFile = null;
         $this->previewData = null;
         $this->appliedResult = null;
+    }
+
+    public function updatedForce(): void
+    {
+        unset($this->localFiles);
+    }
+
+    public function updatedAllowCreate(): void
+    {
+        unset($this->localFiles);
+    }
+
+    public function refreshList(): void
+    {
+        $this->syncNotice = null;
+        unset($this->localFiles);
+    }
+
+    /** Re-export active know-hows from PostgreSQL and remove stale/merged leftover files (D-0046). */
+    public function syncFromDb(): void
+    {
+        $exporter = app(OkfExporter::class);
+        $result = $exporter->exportAll();
+
+        $knowhowDir = $exporter->baseDirectory().DIRECTORY_SEPARATOR.'knowhows';
+        $exportedSet = array_flip(array_map('realpath', $result['files']));
+        $removed = 0;
+
+        if (File::isDirectory($knowhowDir)) {
+            foreach (File::files($knowhowDir) as $file) {
+                if (! str_ends_with($file->getFilename(), '.okf.md')) {
+                    continue;
+                }
+                $real = realpath($file->getPathname());
+                if ($real !== false && ! isset($exportedSet[$real])) {
+                    File::delete($real);
+                    $removed++;
+                }
+            }
+        }
+
+        $this->previewData = null;
+        $this->selectedFile = null;
+        $this->syncNotice = sprintf(
+            'DB の最新状態で OKF を再出力しました（出典 %d 件・ノウハウ %d 件%s）。',
+            $result['sources'],
+            $result['knowhows'],
+            $removed > 0 ? "・統合済み等の古いファイル {$removed} 件を削除" : '',
+        );
+        unset($this->localFiles);
+    }
+
+    /** Load one local knowhow-*.okf.md file and immediately open its validation & diff preview (D-0046). */
+    public function selectLocalFile(string $filename): void
+    {
+        $this->resetErrorBag();
+        $this->appliedResult = null;
+
+        $path = $this->resolveLocalKnowhowPath($filename);
+        if ($path === null) {
+            $this->addError('markdown', '指定された OKF ファイルが見つかりません。');
+
+            return;
+        }
+
+        $this->selectedFile = basename($path);
+        $this->markdown = (string) file_get_contents($path);
+        $this->preview();
     }
 
     public function preview(): void
@@ -51,12 +130,14 @@ new #[Title('OKF 取り込み')] class extends Component
             return;
         }
 
+        $sourcePath = $this->selectedFile ?: ($this->upload?->getClientOriginalName() ?: 'web-paste.okf.md');
+
         $result = app(OkfImporter::class)->inspectString(
             markdown: $this->markdown,
             actorType: 'human',
             allowCreate: $this->allowCreate,
             force: $this->force,
-            sourcePath: $this->upload?->getClientOriginalName() ?: 'web-paste.okf.md',
+            sourcePath: $sourcePath,
         );
 
         $this->previewData = [
@@ -85,6 +166,8 @@ new #[Title('OKF 取り込み')] class extends Component
             return;
         }
 
+        $sourcePath = $this->selectedFile ?: ($this->upload?->getClientOriginalName() ?: 'web-paste.okf.md');
+
         try {
             $result = app(OkfImporter::class)->importString(
                 markdown: $this->markdown,
@@ -93,7 +176,7 @@ new #[Title('OKF 取り込み')] class extends Component
                 actorId: (string) auth()->id(),
                 allowCreate: $this->allowCreate,
                 force: $this->force,
-                sourcePath: $this->upload?->getClientOriginalName() ?: 'web-paste.okf.md',
+                sourcePath: $sourcePath,
             );
         } catch (DomainException $e) {
             $this->addError('reason', $e->getMessage());
@@ -129,6 +212,120 @@ new #[Title('OKF 取り込み')] class extends Component
         ];
         $this->previewData = null;
         $this->reason = '';
+        unset($this->localFiles);
+    }
+
+    /**
+     * Scan exported OKF know-how files under storage/app/private/okf/knowhows/ and report diff status (D-0046).
+     *
+     * @return array{
+     *     dir: string,
+     *     counts: array{all: int, diff: int, error: int, unchanged: int},
+     *     items: list<array{filename: string, knowhow_id: ?int, title: string, state: 'diff'|'unchanged'|'error', summary: string}>
+     * }
+     */
+    #[Computed]
+    public function localFiles(): array
+    {
+        $dir = app(OkfExporter::class)->baseDirectory().DIRECTORY_SEPARATOR.'knowhows';
+        $counts = ['all' => 0, 'diff' => 0, 'error' => 0, 'unchanged' => 0];
+
+        if (! File::isDirectory($dir)) {
+            return ['dir' => $dir, 'counts' => $counts, 'items' => []];
+        }
+
+        $paths = [];
+        foreach (File::files($dir) as $file) {
+            if (str_ends_with($file->getFilename(), '.okf.md')) {
+                $paths[] = $file->getPathname();
+            }
+        }
+        natsort($paths);
+
+        $importer = app(OkfImporter::class);
+        $items = [];
+
+        foreach ($paths as $path) {
+            $filename = basename($path);
+            $res = $importer->inspectFile($path, 'human', $this->allowCreate, $this->force);
+
+            $knowhowId = $res->document?->knowhowId();
+            $title = $res->document?->resolvedTitle() ?: $filename;
+
+            if (! $res->isValid()) {
+                $state = 'error';
+                $summary = $res->allErrors()[0] ?? '検証エラー';
+                $counts['error']++;
+            } elseif ($res->status === 'unchanged') {
+                $state = 'unchanged';
+                $summary = '差分なし';
+                $counts['unchanged']++;
+            } else {
+                $state = 'diff';
+                $parts = [];
+                $fieldCount = count($res->diff?->fieldChanges ?? []);
+                $conceptCount = count($res->diff?->conceptsToAdd ?? []);
+                $relCount = count(array_filter(
+                    $res->diff?->relationsToSync ?? [],
+                    static fn (array $r): bool => $r['disposition'] !== 'already_exists'
+                ));
+                if ($fieldCount > 0) {
+                    $parts[] = "項目 {$fieldCount} 件";
+                }
+                if ($conceptCount > 0) {
+                    $parts[] = "概念 +{$conceptCount}";
+                }
+                if ($relCount > 0) {
+                    $parts[] = "関係 {$relCount} 件";
+                }
+                $summary = $parts === [] ? '変更あり' : implode(' / ', $parts);
+                $counts['diff']++;
+            }
+
+            $counts['all']++;
+            $items[] = [
+                'filename' => $filename,
+                'knowhow_id' => $knowhowId,
+                'title' => $title,
+                'state' => $state,
+                'summary' => $summary,
+            ];
+        }
+
+        return ['dir' => $dir, 'counts' => $counts, 'items' => $items];
+    }
+
+    /** @return list<array{filename: string, knowhow_id: ?int, title: string, state: 'diff'|'unchanged'|'error', summary: string}> */
+    #[Computed]
+    public function filteredLocalFiles(): array
+    {
+        $items = $this->localFiles['items'];
+
+        return match ($this->listFilter) {
+            'changed' => array_values(array_filter($items, static fn (array $i): bool => $i['state'] !== 'unchanged')),
+            'unchanged' => array_values(array_filter($items, static fn (array $i): bool => $i['state'] === 'unchanged')),
+            default => $items,
+        };
+    }
+
+    private function resolveLocalKnowhowPath(string $filename): ?string
+    {
+        $safe = basename($filename);
+        if ($safe === '' || $safe !== $filename || ! str_ends_with($safe, '.okf.md')) {
+            return null;
+        }
+
+        $dir = realpath(app(OkfExporter::class)->baseDirectory().DIRECTORY_SEPARATOR.'knowhows');
+        if ($dir === false) {
+            return null;
+        }
+
+        $candidate = realpath($dir.DIRECTORY_SEPARATOR.$safe);
+        if ($candidate === false || ! str_starts_with($candidate, $dir.DIRECTORY_SEPARATOR) || ! is_file($candidate)) {
+            return null;
+        }
+
+        return $candidate;
     }
 };
 ?>
@@ -159,40 +356,123 @@ new #[Title('OKF 取り込み')] class extends Component
         </section>
     @endif
 
+    @php $local = $this->localFiles; @endphp
     <section class="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-        <div>
-            <label class="block text-sm font-medium">OKF ファイルを選択（任意）</label>
-            <input type="file" wire:model="upload" accept=".md,.txt" class="mt-1 block text-sm text-zinc-600 dark:text-zinc-400">
-            @error('upload') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-lg font-semibold">出力済み OKF ノウハウ一覧（差分チェック）</h2>
+                <p class="mt-0.5 font-mono text-xs text-zinc-500">{{ $local['dir'] }}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">全 {{ $local['counts']['all'] }} 件</span>
+                <span class="rounded-full bg-sky-100 px-2.5 py-1 font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-300">差分あり {{ $local['counts']['diff'] }} 件</span>
+                @if ($local['counts']['error'] > 0)
+                    <span class="rounded-full bg-red-100 px-2.5 py-1 font-medium text-red-800 dark:bg-red-950 dark:text-red-300">競合・エラー {{ $local['counts']['error'] }} 件</span>
+                @endif
+                <span class="rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">差分なし {{ $local['counts']['unchanged'] }} 件</span>
+                <button type="button" wire:click="syncFromDb" wire:loading.attr="disabled" wire:target="syncFromDb"
+                        class="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+                    <span wire:loading.remove wire:target="syncFromDb">DB → OKF 再出力（最新化）</span>
+                    <span wire:loading wire:target="syncFromDb">再出力中…</span>
+                </button>
+                <button type="button" wire:click="refreshList" wire:loading.attr="disabled" wire:target="refreshList"
+                        class="rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                    再スキャン
+                </button>
+            </div>
         </div>
 
-        <div>
-            <label class="block text-sm font-medium">OKF 本文（YAML frontmatter + Markdown）</label>
-            <textarea wire:model="markdown" rows="14" placeholder="---&#10;okf: &quot;0.3&quot;&#10;type: knowhow&#10;..."
-                      class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950"></textarea>
-            @error('markdown') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
-        </div>
+        @if ($syncNotice)
+            <p class="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{{ $syncNotice }}</p>
+        @endif
 
-        <div class="flex flex-wrap items-center gap-6 text-sm">
-            <label class="inline-flex items-center gap-2">
-                <input type="checkbox" wire:model="allowCreate">
-                <span>ID 未指定時に新規ノウハウとして作成を許可（<code>--allow-create</code>）</span>
-            </label>
-            <label class="inline-flex items-center gap-2">
-                <input type="checkbox" wire:model="force">
-                <span><code>updated_at</code> の競合を上書き許可（<code>--force</code>）</span>
-            </label>
-        </div>
+        @if ($local['counts']['all'] === 0)
+            <p class="text-sm text-zinc-500"><code>knowhows/*.okf.md</code> がまだ出力されていません。<code>./vendor/bin/sail artisan ctg:export-okf --all</code> で出力するとここに一覧表示されます。</p>
+        @else
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                @foreach (['all' => 'すべて', 'changed' => '差分あり・エラーのみ', 'unchanged' => '差分なしのみ'] as $key => $label)
+                    <button type="button" wire:click="$set('listFilter', '{{ $key }}')"
+                            @class([
+                                'rounded-lg px-3 py-1.5 font-medium',
+                                'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' => $listFilter === $key,
+                                'border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800' => $listFilter !== $key,
+                            ])>
+                        {{ $label }}
+                    </button>
+                @endforeach
+            </div>
 
-        <button type="button" wire:click="preview" wire:loading.attr="disabled" wire:target="preview"
-                class="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
-            検証して差分を確認
-        </button>
+            @if ($this->filteredLocalFiles === [])
+                <p class="text-sm text-zinc-500">該当するファイルはありません。</p>
+            @else
+                <div class="max-h-96 overflow-y-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <table class="w-full border-collapse text-left text-xs">
+                        <thead class="sticky top-0 bg-zinc-50 text-zinc-500 dark:bg-zinc-950">
+                            <tr class="border-b border-zinc-200 dark:border-zinc-800">
+                                <th class="px-3 py-2 font-medium">ファイル</th>
+                                <th class="px-3 py-2 font-medium">タイトル</th>
+                                <th class="px-3 py-2 font-medium">差分</th>
+                                <th class="px-3 py-2 text-right font-medium">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                            @foreach ($this->filteredLocalFiles as $item)
+                                @php
+                                    $isSelected = $selectedFile === $item['filename'];
+                                @endphp
+                                <tr wire:key="local-{{ $item['filename'] }}" @class(['bg-sky-50/70 dark:bg-sky-950/30' => $isSelected])>
+                                    <td class="whitespace-nowrap px-3 py-2 font-mono text-zinc-700 dark:text-zinc-300">{{ $item['filename'] }}</td>
+                                    <td class="px-3 py-2 text-zinc-800 dark:text-zinc-200">
+                                        @if ($item['knowhow_id'])
+                                            <a href="{{ route('knowhows.show', $item['knowhow_id']) }}" wire:navigate class="hover:underline">{{ $item['title'] }}</a>
+                                        @else
+                                            {{ $item['title'] }}
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2">
+                                        @if ($item['state'] === 'diff')
+                                            <span class="rounded bg-sky-100 px-1.5 py-0.5 font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-300">有り</span>
+                                            <span class="ml-1 text-zinc-600 dark:text-zinc-400">{{ $item['summary'] }}</span>
+                                        @elseif ($item['state'] === 'error')
+                                            <span class="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800 dark:bg-red-950 dark:text-red-300">競合・エラー</span>
+                                            <span class="ml-1 text-red-700 dark:text-red-400">{{ \Illuminate\Support\Str::limit($item['summary'], 60) }}</span>
+                                        @else
+                                            <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">無し</span>
+                                        @endif
+                                    </td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right">
+                                        @if ($item['state'] !== 'unchanged')
+                                            <button type="button" wire:click="selectLocalFile('{{ $item['filename'] }}')"
+                                                    class="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900">
+                                                確認・反映
+                                            </button>
+                                        @else
+                                            <button type="button" wire:click="selectLocalFile('{{ $item['filename'] }}')"
+                                                    class="rounded-md border border-zinc-300 px-2.5 py-1 text-xs text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
+                                                確認
+                                            </button>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        @endif
     </section>
 
     @if ($previewData)
-        <section class="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 text-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 class="text-lg font-semibold">検証・差分プレビュー</h2>
+        <section class="space-y-4 rounded-xl border-2 border-sky-200 bg-white p-6 text-sm dark:border-sky-900 dark:bg-zinc-900">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 class="text-lg font-semibold">
+                    検証・差分プレビュー
+                    @if ($selectedFile)
+                        <span class="ml-2 font-mono text-sm font-normal text-sky-700 dark:text-sky-400">{{ $selectedFile }}</span>
+                    @endif
+                </h2>
+                <button type="button" wire:click="$set('previewData', null)" class="text-xs text-zinc-500 hover:underline">閉じる</button>
+            </div>
 
             @if (! empty($previewData['errors']))
                 <div class="rounded-lg bg-red-50 p-4 text-red-800 dark:bg-red-950 dark:text-red-300">
@@ -202,6 +482,9 @@ new #[Title('OKF 取り込み')] class extends Component
                             <li>{{ $error }}</li>
                         @endforeach
                     </ul>
+                    <p class="mt-2 text-xs text-red-700 dark:text-red-400">
+                        ※再分析などで DB 側が最新になっている場合は、上の「DB → OKF 再出力（最新化）」を押すと OKF 側を DB に揃えられます。
+                    </p>
                 </div>
             @endif
 
@@ -300,4 +583,40 @@ new #[Title('OKF 取り込み')] class extends Component
             @endif
         </section>
     @endif
+
+    <section class="space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <div>
+            <label class="block text-sm font-medium">OKF ファイルを選択（任意）</label>
+            <input type="file" wire:model="upload" accept=".md,.txt" class="mt-1 block text-sm text-zinc-600 dark:text-zinc-400">
+            @error('upload') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+        </div>
+
+        <div>
+            <div class="flex items-center justify-between">
+                <label class="block text-sm font-medium">OKF 本文（YAML frontmatter + Markdown）</label>
+                @if ($selectedFile)
+                    <span class="font-mono text-xs text-sky-700 dark:text-sky-400">選択中: {{ $selectedFile }}</span>
+                @endif
+            </div>
+            <textarea wire:model="markdown" rows="14" placeholder="---&#10;okf: &quot;0.3&quot;&#10;type: knowhow&#10;..."
+                      class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950"></textarea>
+            @error('markdown') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+        </div>
+
+        <div class="flex flex-wrap items-center gap-6 text-sm">
+            <label class="inline-flex items-center gap-2">
+                <input type="checkbox" wire:model.live="allowCreate">
+                <span>ID 未指定時に新規ノウハウとして作成を許可（<code>--allow-create</code>）</span>
+            </label>
+            <label class="inline-flex items-center gap-2">
+                <input type="checkbox" wire:model.live="force">
+                <span><code>updated_at</code> の競合を上書き許可（<code>--force</code>）</span>
+            </label>
+        </div>
+
+        <button type="button" wire:click="preview" wire:loading.attr="disabled" wire:target="preview"
+                class="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900">
+            検証して差分を確認
+        </button>
+    </section>
 </div>

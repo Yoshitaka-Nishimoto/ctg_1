@@ -10,6 +10,7 @@ use App\Models\DecisionTrace;
 use App\Models\Knowhow;
 use App\Models\RelationType;
 use App\Models\Source;
+use App\Services\Ai\AiModelSettings;
 use App\Services\ContextGraph\DecisionRecorder;
 use App\Services\ContextGraph\EdgeWriter;
 use App\Services\ContextGraph\Embedder;
@@ -95,7 +96,7 @@ class LinkKnowhowsJob implements ShouldQueue
             }
 
             $found = $precedents->find($knowhow->embedding, limit: self::PRECEDENTS);
-            $model = (string) config('ctg.summary_model');
+            $model = app(AiModelSettings::class)->summaryModel();
 
             $response = (new KnowhowLinker($relations))->prompt(
                 $this->buildPrompt($knowhow, $candidates, $found, $precedents),

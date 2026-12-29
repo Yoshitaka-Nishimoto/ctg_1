@@ -16,6 +16,11 @@
     .md-body ol { @apply list-decimal space-y-1 pl-5; }
     .md-body strong { @apply font-semibold; }
     .md-body code { @apply rounded bg-zinc-100 px-1 font-mono text-[0.9em] dark:bg-zinc-800; }
+    .md-body pre { @apply overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-zinc-700 dark:bg-zinc-950; }
+    .md-body pre code { @apply bg-transparent p-0; }
+    .md-body table { @apply w-full border-collapse text-left text-xs; }
+    .md-body thead th { @apply border-b border-zinc-300 bg-zinc-50 px-3 py-2 font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-200; }
+    .md-body tbody td { @apply border-b border-zinc-200 px-3 py-2 align-top dark:border-zinc-800; }
     .md-body blockquote { @apply border-l-2 border-zinc-300 pl-3 text-zinc-600 dark:border-zinc-600 dark:text-zinc-400; }
     .md-body a { @apply text-sky-700 hover:underline dark:text-sky-400; }
 }

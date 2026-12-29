@@ -345,7 +345,7 @@ yt-dlp --skip-download --write-subs --write-auto-subs \
 2. 上位ノウハウを起点に、グラフを 1〜2 ホップ展開する（§7 の再帰 CTE）。`contradicts` は必ず含める。
 3. 関連する人間の裁定（前例）があれば「注意事項」として含める。
 4. 回答エージェントは、**根拠 ID と動画リンク（`&t=秒s`）を必ず付け**、根拠がなければ「保存済みのノウハウからは答えられない」と答える。
-5. `answer.generate` に、使った根拠 ID を記録する。
+5. `answer.generate` に、使った根拠 ID と回答本文（`answer_md`）・注意事項（`cautions`）を記録し、`/ask?trace=<id>` から過去履歴の閲覧とリンク遷移後の復元を行えるようにする（D-0042）。
 
 ### 4.8 OKF Export（第 1 段階、D-0038）
 
@@ -904,3 +904,72 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
 - 却下した案: 数値入力を必須にする案（リスクや定性利益は数値化できないケースが多い）。1 予想につき 1 実績に制限して上書きする案（経過観察の履歴と追記専用原則が失われる）。`assessments` テーブルに直接実績列を足す案（複数回の観察履歴と予測の分離が崩れる）。
 - 影響: §3.3、§4.11、`database/migrations/2026_12_27_000002_create_assessment_outcomes_table.php`、`AssessmentOutcome`、`Assessment`、`config/ctg.php`（`learning`, `prompt_version=v11`）、`.env.example`、`DecisionLearningService`、`ImpactAssessmentService`、`resources/prompts/impact_assessor*.md`、`OkfExporter`、`LearningReportCommand`、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/⚡learning.blade.php`、`resources/views/partials/assessment.blade.php`、`CLAUDE.md`、`docs/`、テスト。
 - 前例参照: D-0002（追記のみ）、D-0024・D-0029（`assessments`）、D-0038〜D-0040（OKF 第 1〜3 段階）。
+
+### D-0042: `/ask` の回答本文を `decision_traces` に保存し、履歴閲覧とリンク遷移後の復帰に対応する
+- 日付 / 判断者: 2026-12-28 / human（履歴確認とリンク遷移後に戻れる要望）+ agent（方式）
+- 文脈: これまでの `/ask` 画面は回答本文（`answer_md`）と注意事項（`cautions`）を Livewire の一時状態にしか持たず、`decision_traces`（`action = 'answer.generate'`）には質問文と根拠 ID しか保存していなかった。そのため過去の回答を見返せず、回答内のノウハウリンク（`[K...]`）をクリックしてから戻ると回答が消えてしまっていた。
+- 決定:
+  1. **`AskService::ask()` が `decision_traces.inputs`（jsonb）に `answer_md` と `cautions` も保存する。** 既存の `answer.generate` と同じテーブル・追記専用原則（D-0002）を保ちつつ、マイグレーション不要で新旧の履歴を一元的に扱えるようにした。
+  2. **`/ask` 画面に `#[Url(as: 'trace', history: true)]` と過去履歴一覧を追加する。** 回答作成・履歴選択時に URL を `/ask?trace=<id>` に更新し、ブラウザの「戻る」や URL 直アクセス時に DB から回答と根拠リンクを復元する。`answer_md` が無い旧レコードは「質問と根拠のみ表示＋再回答ボタン」で安全に表示する。
+  3. **ノウハウ詳細画面（`/knowhows/{id}`）へ `?from_ask=<trace_id>` を引き渡し、ヘッダに「← 質問の回答（#<id>）へ戻る」リンクを表示する。** `Display::citations()` が生成する本文中の `[K...]` リンクと根拠ノウハウ一覧リンクの双方に付与する。
+- 却下した案: 専用の `ask_histories` テーブルを新設する案（既存の `decision_traces` の `answer.generate` と二重管理になり、既存履歴との一覧統合が煩雑になる）。`sessionStorage` のみで復元する案（別タブ・リロード・過去履歴の閲覧に対応できない）。ノウハウリンクを強制的に `target="_blank"` にする案（タブが増え続け、SPA ナビゲーションや戻る操作の期待に反する）。
+- 影響: §4.7、`app/Services/ContextGraph/AskService.php`、`app/Support/Display.php`、`resources/views/pages/⚡ask.blade.php`、`resources/views/pages/knowhows/⚡show.blade.php`、`tests/Feature/AskHistoryTest.php`。
+- 前例参照: D-0002（追記のみ）、D-0017（`answer.generate` の `subject = null`）、D-0023（3 段階カバレッジ）。
+
+### D-0043: 取り込みサイトにジャンルを追加し、一覧を `video_manager` と同じ 3 列カード表示にする
+- 日付 / 判断者: 2026-12-28 / human（ジャンル一覧と 3 列表示の要望）+ agent（実装）
+- 文脈: 取り込み一覧（`/`）が増え、分野ごとに整理して見やすく一覧できるようにしたいという要望があった。同じ環境の `video_manager`（`pages/videos/⚡index.blade.php`）は 3 列カードグリッドとカード内ジャンル選択を採用している。
+- 決定:
+  1. `sources` テーブルに `genre`（`string(32)`, nullable, indexed）を追加する。
+  2. `Source::GENRES` に `ai`（AI関連）、`video`（動画関連）、`investment`（投資）、`health`（健康）、`food`（食事）、`table_tennis`（卓球）、`other`（その他）を定義し、`null` を「選択無し」として扱う。
+  3. 取り込み一覧（`/`）を `grid gap-4 sm:grid-cols-2 lg:grid-cols-3` の 3 列カード表示（12 件/ページの `WithPagination` 付き）に変更し、上部にジャンル絞り込み（`#[Url] $genre`）、各カード下部（リンク外）に即保存のジャンル `<select>` を配置する。取り込みフォームと詳細画面（`/sources/{source}`）でもジャンルを選択・変更できる。
+- 却下した案: 別テーブル `genres` を新設する案（現時点では固定 6 種＋選択無しで十分であり、マイグレーションとクエリを単純に保つ）。`metadata` JSONB に入れる案（インデックスを使った絞り込みが煩雑になる）。
+- 影響: `database/migrations/2026_12_28_000001_add_genre_to_sources_table.php`、`app/Models/Source.php`、`app/Actions/IngestUrl.php`、`resources/views/pages/⚡home.blade.php`、`resources/views/pages/sources/⚡show.blade.php`、`tests/Feature/SourceGenreTest.php`。
+
+### D-0044: 「AI使用量」メニューと実行時モデル切り替え機能を追加する
+- 日付 / 判断者: 2026-12-28 / human（メニュー追加とモデル切り替えの要望）+ agent（実装）
+- 文脈: API 呼び出しの回数・トークン数・推定費用・失敗を画面で確認し、要約・関係付け・質問応答・予想で使うテキストモデルを `.env` を書き換えずに切り替えたいという要望があった。
+- 決定:
+  1. `ai_usage_logs`（追記専用）と `ai_settings`（key-value）テーブルを追加する。
+  2. Laravel AI SDK のイベント（`AgentPrompted` / `AgentFailed` / `EmbeddingsGenerated` / `EmbeddingsFailed`）を `AppServiceProvider` で購読し、`AiUsageRecorder` が既存コードに手を入れずに自動記録する。記録失敗は警告ログのみで AI 呼び出しを中断しない。
+  3. `AiModelSettings` を介して `SummarizeJob` / `LinkKnowhowsJob` / `AskService` / `ImpactAssessmentService` が DB の `summary_model` を優先参照する（未設定時は `config('ctg.summary_model')`）。埋め込みモデルは次元整合性のため画面では読み取り専用とする。
+  4. `/ai-usage` 画面（`auth` 保護）とナビゲーションメニュー「AI使用量」を追加する。推定単価と切り替え候補モデルは `config/ai_usage.php` で管理する。
+- 却下した案: 画面から `.env` ファイルを書き換える案（セキュリティ・パース破損・`queue:work` 再起動必須のリスクがある）。各 AI 呼び出し箇所に手動でログコードを書く案（漏れやすい）。
+- 影響: `config/ai_usage.php`、`database/migrations/2026_12_28_000002_create_ai_usage_and_settings_tables.php`、`app/Models/{AiUsageLog,AiSetting}.php`、`app/Services/Ai/{AiModelSettings,AiUsageRecorder}.php`、`app/Providers/AppServiceProvider.php`、`app/Services/ContextGraph/{AskService,ImpactAssessmentService}.php`、`app/Jobs/Ingest/{SummarizeJob,LinkKnowhowsJob}.php`、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/ai-usage/⚡index.blade.php`、`tests/Feature/AiUsageTest.php`。
+
+### D-0045: 要約・ノウハウ・レビューを図表（Mermaid・Markdown 表）およびオンデマンド AI 図解画像で可視化する（prompt_version v12）
+- 日付 / 判断者: 2026-12-28 / human（方式 A + B 両方の希望）+ agent（実装）
+- 文脈: これまでのノウハウ本文とレビュー画面はプレーンテキストのみで、元資料の図表も抽出時に除外されていたため、構造や対比が一目で分かりにくかった。
+- 決定:
+  1. **方式 A（Mermaid 図解 ＋ Markdown 表、`prompt_version = v12`）**: `knowhows` に `diagram_mermaid` 列を追加し、`VideoSummarizer` スキーマおよび `video_summarizer.md` / `page_summarizer.md` で Markdown 表・Mermaid 図解の出力に対応する。レイアウト（`layouts/app.blade.php`）で Mermaid v11 ESM を遅延ロードし、`.js-mermaid` と `.md-body pre > code.language-mermaid` を自動描画（エラー時はコードへ安全フォールバック）する。ノウハウ詳細とレビュー画面で Markdown 本文・図解・関係バッジ・確信度/類似度バーを表示する。
+  2. **方式 B（オンデマンド AI 図解画像生成）**: `knowhows` に `visual_path`・`visual_generated_at` 列を追加し、`KnowhowVisualService` が `Laravel\Ai\Image::of(...)->landscape()->generate(...)` で生成画像を `local` ディスク（`storage/app/private/knowhow-visuals/`）に保存・`knowhow.generate_visual` を記録する。配信は認証保護付きの `GET /knowhows/{knowhow}/visual` で行い、`ImageGenerated` / `ImageFailed` イベントも `ai_usage_logs`（`feature = 'visual'`）に自動記録する。
+- 却下した案: 再分析時に全ノウハウの AI 画像を自動生成する案（API 費用と時間が膨らむため、Mermaid 図解は再分析で自動生成し、AI 画像は必要なノウハウだけボタンで生成するオンデマンド方式にした）。`npm install mermaid` でバンドルする案（バンドルサイズが大きくビルドが重くなるため、図解があるページだけ ESM 動的インポートする方式にした）。
+- 影響: `config/ctg.php`（`prompt_version=v12`, `image_provider`, `image_model`）、`database/migrations/2026_12_28_000003_add_visuals_to_knowhows_table.php`、`Knowhow`、`VideoSummarizer`、`resources/prompts/{video,page}_summarizer.md`、`SummarizeJob`、`KnowhowVisualService`、`KnowhowVisualController`、`AiUsageLog`、`AiUsageRecorder`、`AppServiceProvider`、`routes/web.php`、`resources/css/app.css`、`resources/views/components/mermaid-diagram.blade.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/knowhows/⚡show.blade.php`、`resources/views/pages/⚡review.blade.php`、`tests/Feature/KnowhowVisualTest.php`。
+
+### D-0046: `/okf/import` 画面に出力済み `knowhows/*.okf.md` の一覧と差分チェック・ワンクリック確認導線を追加する
+- 日付 / 判断者: 2026-12-28 / human（出力済みファイルのリスト表示と差分確認・反映の要望）+ agent（実装）
+- 文脈: これまでの `/okf/import` は 1 ファイルずつアップロードまたは貼り付ける必要があり、`storage/app/private/okf/knowhows/` にあるどのファイルに DB との差分があるかを画面上で一覧できなかった。
+- 決定:
+  1. `/okf/import` 上部に `OkfExporter::baseDirectory()/knowhows/*.okf.md` を自然順でスキャンし、`OkfImporter::inspectFile()` の結果をもとに「差分有り / 競合・エラー / 差分無し」の件数サマリ・フィルタ切替・一覧テーブルを表示する。
+  2. 各行の「確認・反映」ボタンを押すと、`basename` + `realpath` 検証を通した安全なファイル読み込みのうえで、本文欄と「検証・差分プレビュー」「DB へ反映する」フォームを即座に開く。反映完了後は一覧も自動で再スキャンする。
+- 却下した案: 一覧から変更理由なしで一括反映するボタンを置く案（D-0039 の「差分確認＋理由 10 字以上必須」の安全原則を崩すため、1 件ずつ確認して理由付き反映する流れを維持した）。
+- 影響: `resources/views/pages/okf/⚡import.blade.php`、`tests/Feature/OkfLocalListTest.php`。
+
+### D-0047: 字幕のない YouTube 動画にも Web ページ同様に本文（文字起こし）貼り付け欄を提供する
+- 日付 / 判断者: 2026-12-28 / human（字幕なし動画への入力欄要望）+ agent（実装）
+- 文脈: `OmO8IKC-85g` のように字幕トラックが存在しない YouTube 動画は `status = failed` / `transcript_kind = none` で停止し、詳細画面にも遷移できず要約できなかった。
+- 決定:
+  1. `FetchTranscriptJob` で字幕トラックが無い・空の場合は `status = needs_text`（「本文の貼り付け待ち」）で停止する。
+  2. `Source::canAcceptPastedText()` と `Source::usesParagraphPositions()` を導入し、字幕なし・貼り付け待ち・貼り付け済みの YouTube 動画（既存の `failed` + `transcript_kind = none` を含む）でも詳細画面リンクと「文字起こし・本文を貼り付ける」欄を表示する。
+  3. 貼り付け本文がある YouTube 動画は `IngestPipeline` で `FetchPageJob` → `SegmentAndEmbedJob` へ流し、`transcript_kind = pasted` として段落番号ベースでセグメント化・要約する。字幕取得済み（`manual` / `auto`）の動画は誤上書き防止のため引き続き貼り付け不可とする。
+- 却下した案: すべての YouTube 動画で無条件に貼り付けを許可する案（タイムコード付きの字幕を誤って段落番号の貼り付け本文で上書きしてしまうリスクがある）。
+- 影響: `app/Models/Source.php`、`app/Actions/PasteSourceText.php`、`app/Jobs/Ingest/{FetchTranscriptJob,SegmentAndEmbedJob,SummarizeJob}.php`、`app/Services/Ingest/IngestPipeline.php`、`resources/views/pages/sources/⚡show.blade.php`、`tests/Feature/WebSourceTest.php`。
+
+### D-0048: アーキテクチャ・マインドマップ（Markdown / HTML）をコードから自動再生成するコマンドとスキルを追加する
+- 日付 / 判断者: 2026-12-29 / human（コード更新時にマインドマップを自動更新したい要望）+ agent（実装）
+- 文脈: `docs/ctg1_mindmap.md` と `docs/ctg1_mindmap.html` は手動メンテナンスするとコード変更で行番号や新画面・新関数とずれる。
+- 決定:
+  1. `App\Services\Docs\MindmapGenerator` と Artisan コマンド `ctg:generate-mindmap` を追加し、`routes/web.php`・Livewire ページ・Controller・Action・Job・Service・AI Agent・Artisan コマンド・関連 Blade を静的解析して両ファイルを自動再生成できるようにする。
+  2. Antigravity のワークスペーススキル `.agents/skills/update-mindmap/SKILL.md` を配置し、チャットから「マインドマップを更新して」と頼むだけで再生成・検証を実行できるようにする。
+- 却下した案: 外部 AST ライブラリを新規依存追加する案（`composer.json` の依存を増やさず、軽量な PHP 静的解析で十分に正確な関数行番号と呼び出し木を抽出できる）。
+- 影響: `app/Services/Docs/MindmapGenerator.php`、`app/Console/Commands/GenerateMindmapCommand.php`、`.agents/skills/update-mindmap/SKILL.md`、`docs/ctg1_mindmap.{md,html}`、`tests/Feature/GenerateMindmapCommandTest.php`。
