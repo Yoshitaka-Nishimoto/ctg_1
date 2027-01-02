@@ -973,3 +973,27 @@ Anthropic は埋め込み API を提供していないため、埋め込みは�
   2. Antigravity のワークスペーススキル `.agents/skills/update-mindmap/SKILL.md` を配置し、チャットから「マインドマップを更新して」と頼むだけで再生成・検証を実行できるようにする。
 - 却下した案: 外部 AST ライブラリを新規依存追加する案（`composer.json` の依存を増やさず、軽量な PHP 静的解析で十分に正確な関数行番号と呼び出し木を抽出できる）。
 - 影響: `app/Services/Docs/MindmapGenerator.php`、`app/Console/Commands/GenerateMindmapCommand.php`、`.agents/skills/update-mindmap/SKILL.md`、`docs/ctg1_mindmap.{md,html}`、`tests/Feature/GenerateMindmapCommandTest.php`。
+
+### D-0049: MarketResearch Phase 1 として `market_research` ジャンル・専用抽出観点プロンプト・カテゴリ別鮮度・関係語彙を追加する（prompt_version v13）
+- 日付 / 判断者: 2026-12-30 / human（10 件以上の市場候補比較・YouTube と Perplexity/Deep Research チャット中心・Phase 1 先行を承認）+ agent（設計・実装）
+- 文脈: ソロプレナーの市場調査において、`ctg_1` の均一要約チャンク・概念ノード・エッジ修正の強みを活かすため、まずは既存テーブル構造を大きく変えずに市場調査データを高品質に蓄積できる土台を整える必要があった。
+- 決定:
+  1. **`Source::GENRES` に `market_research`（「市場調査」）と `Source::isMarketResearch()` を追加する。**
+  2. **`resources/prompts/market_research_addon.md` を新設し、`VideoSummarizer` で `genre === 'market_research'` の場合のみ YouTube / Web / Chat の基本プロンプト末尾に結合する（`prompt_version = v13`）。** 優先 5 カテゴリ（`顧客ペイン`, `競合・代替手段`, `価格・支払意欲`, `市場トレンド・規制`, `獲得チャネル`）、複数市場比較用の `tags`（市場テーマ＋顧客セグメント）、Perplexity / Deep Research チャット貼り付け時の一次情報 vs AI 推測の区別を指示する。
+  3. **`config/ctg.php` の `quality.category_stale_days` に市場調査 5 カテゴリの鮮度期限を追加する。** 変化の速い `競合・代替手段`・`価格・支払意欲` は 60 日、`市場トレンド・規制` は 90 日、`獲得チャネル` は 120 日、`顧客ペイン` は 180 日とする。
+  4. **ノウハウ間の市場調査向け関係語彙 3 種（`solves_pain`, `competes_with`, `evidences_demand`）を `RelationTypeSeeder`・マイグレーション・`PolicyGate::KNOWHOW_PAIR_RELATIONS` に追加する。** 自動適用（`AUTO_RELATIONS`）には含めず `/review` に回すことで、ソロプレナー自身の市場判断を前例（`is_precedent = true`）として蓄積できるようにする。
+- 却下した案: `video_summarizer.md` と `page_summarizer.md` の両方に市場調査指示を直接書き込む案（他ジャンルの動画・記事の抽出精度が偏り、重複管理になる）。最初から `research_themes` テーブルと `/research` 画面まで一括実装する案（まずは Phase 1 で実データを入れながら運用感を掴み、Phase 2 の比較画面設計に活かす）。新関係語彙を自動適用（P-004）に含める案（競合・需要の戦略判断は人間レビューを通して前例化する価値が高い）。
+- 影響: `app/Models/Source.php`、`config/ctg.php`（`quality.category_stale_days`, `prompt_version=v13`）、`app/Services/ContextGraph/PolicyGate.php`、`database/seeders/RelationTypeSeeder.php`、`database/migrations/2026_12_30_000001_add_market_research_relation_types.php`、`resources/prompts/market_research_addon.md`、`app/Ai/Agents/VideoSummarizer.php`、`app/Jobs/Ingest/SummarizeJob.php`、`tests/Feature/SourceGenreTest.php`、`tests/Feature/MarketResearchPhase1Test.php`。
+- 前例参照: D-0020（ノウハウ間関係語彙）、D-0037（チャット貼り付け）、D-0040（カテゴリ別鮮度）、D-0043（ジャンル分類）。
+
+### D-0050: MarketResearch Phase 2 として `research_themes`・`MarketResearchService`・`/research` 専用画面を実装する（prompt_version v14）
+- 日付 / 判断者: 2026-12-31 / human（`market_research_plan.md` Phase 2 を承認、10 件以上の市場候補比較が前提）+ agent（設計・実装）
+- 文脈: Phase 1 で市場調査ソースの構造化抽出は整ったが、10 件以上の市場候補を横並びで比較し、どの市場に強いペイン・競合の隙・裏取り不足があるかを一覧・集計して Go/No-Go 判断する専用導線がなかった。
+- 決定:
+  1. **`research_themes` テーブルと `sources.research_theme_id`（nullable FK）を新設する。** 複数ソース（YouTube / Perplexity・Deep Research チャット等）を市場候補単位にまとめ、ステータス（`exploring / shortlisted / testing / go / dropped`）で管理できるようにする。
+  2. **`App\Services\MarketResearch\MarketResearchService` を新設する。** 複数市場候補の横並び比較（根拠スコア 0〜100・ソース内訳・ペイン/競合/価格件数・矛盾数・未検証チャット件数）、テーマ別のペイン強度ランキング（独立ソース数＋裏付けエッジ数＋検証状態）、概念ノード別の競合・代替手段マトリクスを集計する。
+  3. **`MarketBriefGenerator`（`resources/prompts/market_brief.md`, `prompt_version = v14`）で 5 項目構成の市場調査ブリーフ（反証・1 週間検証案・`go_signal` 付き）を生成し、`decision_traces`（`action = 'research.brief'`, `subject_type = 'research_theme'`）に追記保存する。** `AppServiceProvider` の MorphMap に `'research_theme' => ResearchTheme::class` を追加する。
+  4. **`/research` 画面（`auth` 保護）とナビゲーション「市場調査」を追加する。** 未割当の市場調査ソースのワンクリック紐付け、比較テーブル、ペイン強度・競合マトリクス、ブリーフ生成と履歴閲覧を一画面で完結させる。
+- 却下した案: タグ文字列のみで 10 件以上の市場候補をグルーピングする案（表記ゆれやステータス管理・最新ブリーフ履歴の紐付けが煩雑になる）。ブリーフを別テーブルに保存する案（既存の `decision_traces` 追記専用原則 D-0002 と統一した方が監査・履歴管理が一貫する）。
+- 影響: `database/migrations/2026_12_31_000001_create_research_themes_table.php`、`app/Models/ResearchTheme.php`、`app/Models/Source.php`、`app/Providers/AppServiceProvider.php`、`app/Services/MarketResearch/MarketResearchService.php`、`app/Ai/Agents/MarketBriefGenerator.php`、`resources/prompts/market_brief.md`、`config/ctg.php`（`prompt_version=v14`）、`routes/web.php`、`resources/views/layouts/app.blade.php`、`resources/views/pages/⚡research.blade.php`、`tests/Feature/MarketResearchPhase2Test.php`。
+- 前例参照: D-0002（追記のみ）、D-0040（品質・鮮度シグナル）、D-0042（履歴復元）、D-0049（MarketResearch Phase 1）。

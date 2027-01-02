@@ -1,0 +1,84 @@
+# ctg_1 Design Tokens & UI Specification (Source of Truth)
+# Based on /sources/43 ("AIでのデザイン性を格段に上げる裏技７選！") & docs/designUpdate.md
+
+design_system:
+  name: "ctg_1 Quiet Knowledge Workspace"
+  version: "1.0"
+  reference_systems:
+    - "Apple Human Interface Guidelines (clarity, deference, depth)"
+    - "Linear / Notion (low-noise monochrome workspace for dense Japanese text)"
+  component_style: "shadcn/ui-inspired flat bordered surfaces"
+
+forbidden_elements:
+  - "絵文字の装飾利用（見出し・ボタン・カード・ナビ内）"
+  - "背景グラデーション・派手なドロップシャドウ"
+  - "意味のないホバー拡大・バウンス等の過剰アニメーション"
+  - "Mermaid デフォルトの紫テーマ（#ececff）"
+  - "英語圏デフォルトフォント単独（Inter / Arial / Instrument Sans のみ）"
+  - "1 画面内での 4 色以上の強調色混在"
+
+typography:
+  sans_ja: '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", ui-sans-serif, system-ui, sans-serif'
+  mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+  line_height:
+    heading: 1.35
+    body_ja: 1.75
+  scale:
+    page_title: "22px / font-semibold / tracking-tight"
+    section_title: "16px / font-semibold"
+    body: "14px-15px"
+    meta_badge: "12px"
+
+palette:
+  light:
+    canvas: "#FAFAFA"         # zinc-50
+    surface: "#FFFFFF"        # white
+    surface_subtle: "#F4F4F5" # zinc-100
+    border: "#E4E4E7"         # zinc-200
+    text_primary: "#18181B"   # zinc-900
+    text_secondary: "#52525B" # zinc-600
+    text_muted: "#71717A"     # zinc-500
+    accent: "#18181B"         # zinc-900 primary actions
+    link: "#0369A1"           # sky-700
+  dark:
+    canvas: "#09090B"         # zinc-950
+    surface: "#111113"        # zinc-900
+    surface_subtle: "#18181B" # zinc-800/900
+    border: "#27272A"         # zinc-800
+    text_primary: "#F4F4F5"   # zinc-100
+    text_secondary: "#A1A1AA" # zinc-400
+    accent: "#F4F4F5"         # zinc-100
+    link: "#38BDF8"           # sky-400
+  semantic:
+    success: "emerald (検証済み・Go)"
+    warning: "amber (レビュー待ち・未検証チャット・OKF差分)"
+    danger: "rose (矛盾・鮮度切れ・エラー)"
+
+layout:
+  desktop:
+    sidebar_width: "224px (w-56)"
+    main_max_width: "max-w-5xl"
+  mobile:
+    top_bar: "sticky compact header with drawer trigger"
+    drawer: "full 3-group navigation"
+    bottom_bar: "4 primary tabs (home, research, ask, maintenance)"
+  card_radius: "rounded-xl / rounded-lg"
+  section_gap: "space-y-6 / space-y-8"
+
+mermaid_theme:
+  light:
+    theme: "base"
+    primaryColor: "#F4F4F5"
+    primaryBorderColor: "#A1A1AA"
+    primaryTextColor: "#18181B"
+    lineColor: "#71717A"
+    secondaryColor: "#FFFFFF"
+    tertiaryColor: "#FAFAFA"
+  dark:
+    theme: "base"
+    primaryColor: "#27272A"
+    primaryBorderColor: "#52525B"
+    primaryTextColor: "#F4F4F5"
+    lineColor: "#A1A1AA"
+    secondaryColor: "#18181B"
+    tertiaryColor: "#09090B"

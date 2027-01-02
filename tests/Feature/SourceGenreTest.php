@@ -50,7 +50,7 @@ class SourceGenreTest extends TestCase
 
         $page = Livewire::actingAs($this->user)->test('pages::home')
             ->assertSeeHtml('lg:grid-cols-3')
-            ->assertSee(['選択無し', 'AI関連', '動画関連', '投資', '健康', '食事', '卓球', 'その他'])
+            ->assertSee(['選択無し', 'AI関連', '市場調査', '動画関連', '投資', '健康', '食事', '卓球', 'その他'])
             ->assertSee(['AI 動画', '卓球動画', '未設定動画']);
 
         $page->set('genre', 'table_tennis')

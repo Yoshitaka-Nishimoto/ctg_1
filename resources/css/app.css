@@ -8,7 +8,7 @@
 
 /* AI-generated Markdown (summaries, answers). Small on purpose: no typography plugin. */
 @layer components {
-    .md-body { @apply leading-relaxed text-zinc-800 dark:text-zinc-200; }
+    .md-body { @apply leading-[1.75] text-zinc-800 dark:text-zinc-200; }
     .md-body > * + * { @apply mt-3; }
     .md-body h1, .md-body h2 { @apply mt-6 text-base font-semibold; }
     .md-body h3, .md-body h4 { @apply mt-4 font-semibold; }
@@ -26,6 +26,6 @@
 }
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }

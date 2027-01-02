@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\KnowhowVisualController;
+use App\Http\Controllers\MindmapController;
 use App\Http\Controllers\OkfExportController;
 use Illuminate\Support\Facades\Route;
 
@@ -18,8 +19,11 @@ Route::middleware('auth')->group(function () {
     Route::livewire('/review', 'pages::review')->name('review');
     Route::livewire('/relations', 'pages::relations')->name('relations');
     Route::livewire('/ask', 'pages::ask')->name('ask');
+    Route::livewire('/research', 'pages::research')->name('research');
     Route::livewire('/quality', 'pages::quality')->name('quality');
     Route::livewire('/learning', 'pages::learning')->name('learning');
     Route::livewire('/ai-usage', 'pages::ai-usage.index')->name('ai-usage.index');
     Route::livewire('/okf/import', 'pages::okf.import')->name('okf.import');
+    Route::livewire('/maintenance', 'pages::maintenance')->name('maintenance');
+    Route::get('/maintenance/mindmap', [MindmapController::class, 'show'])->name('maintenance.mindmap');
 });

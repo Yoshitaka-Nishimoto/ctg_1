@@ -553,7 +553,7 @@ const DATA = {
                                             "sub": "Summarizes a video, web page or LLM ch...",
                                             "layer": "service",
                                             "file": "app/Ai/Agents/VideoSummarizer.php",
-                                            "line": 34,
+                                            "line": 46,
                                             "desc": "Summarizes a video, web page or LLM chat and extracts know-how and concepts (contextGraph.md §4.4).",
                                             "children": []
                                         },
@@ -636,7 +636,7 @@ const DATA = {
                                             "sub": "Decides what may be applied automatica...",
                                             "layer": "service",
                                             "file": "app/Services/ContextGraph/PolicyGate.php",
-                                            "line": 43,
+                                            "line": 53,
                                             "desc": "Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005, P-010).",
                                             "children": []
                                         },
@@ -1279,7 +1279,7 @@ const DATA = {
                                             "sub": "Summarizes a video, web page or LLM ch...",
                                             "layer": "service",
                                             "file": "app/Ai/Agents/VideoSummarizer.php",
-                                            "line": 34,
+                                            "line": 46,
                                             "desc": "Summarizes a video, web page or LLM chat and extracts know-how and concepts (contextGraph.md §4.4).",
                                             "children": []
                                         },
@@ -1362,7 +1362,7 @@ const DATA = {
                                             "sub": "Decides what may be applied automatica...",
                                             "layer": "service",
                                             "file": "app/Services/ContextGraph/PolicyGate.php",
-                                            "line": 43,
+                                            "line": 53,
                                             "desc": "Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005, P-010).",
                                             "children": []
                                         },
@@ -1732,19 +1732,10 @@ const DATA = {
                     "label": "関連 Blade 部品",
                     "sub": "3 ファイル",
                     "layer": "blade",
-                    "file": "resources/views/components/source-thumbnail.blade.php",
+                    "file": "resources/views/components/edge-reason.blade.php",
                     "line": 1,
                     "desc": "取り込み詳細 画面から読み込まれる Blade コンポーネント・パーシャル。",
                     "children": [
-                        {
-                            "label": "components/source-thumbnail.blade.php",
-                            "sub": "Blade コンポーネント",
-                            "layer": "blade",
-                            "file": "resources/views/components/source-thumbnail.blade.php",
-                            "line": 1,
-                            "desc": "<x-source-thumbnail> コンポーネント。",
-                            "children": []
-                        },
                         {
                             "label": "components/edge-reason.blade.php",
                             "sub": "Blade コンポーネント",
@@ -1752,6 +1743,15 @@ const DATA = {
                             "file": "resources/views/components/edge-reason.blade.php",
                             "line": 1,
                             "desc": "<x-edge-reason> コンポーネント。",
+                            "children": []
+                        },
+                        {
+                            "label": "components/source-thumbnail.blade.php",
+                            "sub": "Blade コンポーネント",
+                            "layer": "blade",
+                            "file": "resources/views/components/source-thumbnail.blade.php",
+                            "line": 1,
+                            "desc": "<x-source-thumbnail> コンポーネント。",
                             "children": []
                         },
                         {
@@ -2500,7 +2500,7 @@ const DATA = {
                     "sub": "Item count per filter, shown next to e...",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 42,
+                    "line": 44,
                     "desc": "Item count per filter, shown next to each radio button.",
                     "children": [
                         {
@@ -2529,7 +2529,7 @@ const DATA = {
                     "sub": "Livewire アクション",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 63,
+                    "line": 66,
                     "desc": "レビュー 画面のメソッド rule()。",
                     "children": [
                         {
@@ -2585,7 +2585,7 @@ const DATA = {
                     "sub": "Livewire アクション",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 87,
+                    "line": 90,
                     "desc": "レビュー 画面のメソッド pending()。",
                     "children": [
                         {
@@ -2633,6 +2633,15 @@ const DATA = {
                             "line": 67,
                             "desc": "Small formatting helpers shared by the Livewire pages.",
                             "children": []
+                        },
+                        {
+                            "label": "graph_edges (GraphEdge)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/GraphEdge.php",
+                            "line": 16,
+                            "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                            "children": []
                         }
                     ]
                 },
@@ -2641,7 +2650,7 @@ const DATA = {
                     "sub": "Ask Gemini for a cost / risk / benefit...",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 145,
+                    "line": 183,
                     "desc": "Ask Gemini for a cost / risk / benefit estimate of a review item (D-0024).",
                     "children": [
                         {
@@ -2688,7 +2697,7 @@ const DATA = {
                     "sub": "Latest estimate per AI decision and as...",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 169,
+                    "line": 207,
                     "desc": "Latest estimate per AI decision and aspect (pending items and the AI decisions behind",
                     "children": [
                         {
@@ -2726,7 +2735,7 @@ const DATA = {
                     "sub": "Livewire アクション",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 215,
+                    "line": 253,
                     "desc": "レビュー 画面のメソッド correct()。",
                     "children": [
                         {
@@ -2819,7 +2828,7 @@ const DATA = {
                     "sub": "Rulings in effect (the latest per AI d...",
                     "layer": "livewire",
                     "file": "resources/views/pages/⚡review.blade.php",
-                    "line": 241,
+                    "line": 279,
                     "desc": "Rulings in effect (the latest per AI decision), newest first.",
                     "children": [
                         {
@@ -3416,6 +3425,631 @@ const DATA = {
                             "file": "app/Models/TranscriptSegment.php",
                             "line": 15,
                             "desc": "A time-coded transcript chunk (contextGraph.md §3.1, §4.3).",
+                            "children": []
+                        },
+                        {
+                            "label": "users (User)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/User.php",
+                            "line": 15,
+                            "desc": "users (User)（app/Models/User.php）",
+                            "children": []
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "label": "/research 市場調査",
+            "sub": "pages::research",
+            "layer": "ui",
+            "file": "resources/views/pages/⚡research.blade.php",
+            "line": 1,
+            "desc": "Livewire ページ（pages::research）。ルート: /research",
+            "children": [
+                {
+                    "label": "createTheme()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 37,
+                    "desc": "市場調査 画面のメソッド createTheme()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::createTheme()",
+                            "sub": "Solopreneur MarketResearch module (D-0...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 38,
+                            "desc": "Solopreneur MarketResearch module (D-0050):",
+                            "children": [
+                                {
+                                    "label": "users (User)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/User.php",
+                                    "line": 15,
+                                    "desc": "users (User)（app/Models/User.php）",
+                                    "children": []
+                                },
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "selectTheme()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 61,
+                    "desc": "市場調査 画面のメソッド selectTheme()。",
+                    "children": []
+                },
+                {
+                    "label": "updateThemeStatus()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 69,
+                    "desc": "市場調査 画面のメソッド updateThemeStatus()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::updateStatus()",
+                            "sub": "Solopreneur MarketResearch module (D-0...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 54,
+                            "desc": "Solopreneur MarketResearch module (D-0050):",
+                            "children": [
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                }
+                            ]
+                        },
+                        {
+                            "label": "research_themes (ResearchTheme)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/ResearchTheme.php",
+                            "line": 15,
+                            "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "attachSource()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 85,
+                    "desc": "市場調査 画面のメソッド attachSource()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::attachSource()",
+                            "sub": "Solopreneur MarketResearch module (D-0...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 65,
+                            "desc": "Solopreneur MarketResearch module (D-0050):",
+                            "children": [
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "sources (Source)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Source.php",
+                                    "line": 16,
+                                    "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                                    "children": []
+                                }
+                            ]
+                        },
+                        {
+                            "label": "research_themes (ResearchTheme)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/ResearchTheme.php",
+                            "line": 15,
+                            "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                            "children": []
+                        },
+                        {
+                            "label": "sources (Source)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Source.php",
+                            "line": 16,
+                            "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "detachSource()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 99,
+                    "desc": "市場調査 画面のメソッド detachSource()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::detachSource()",
+                            "sub": "Solopreneur MarketResearch module (D-0...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 76,
+                            "desc": "Solopreneur MarketResearch module (D-0050):",
+                            "children": [
+                                {
+                                    "label": "sources (Source)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Source.php",
+                                    "line": 16,
+                                    "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                                    "children": []
+                                }
+                            ]
+                        },
+                        {
+                            "label": "sources (Source)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Source.php",
+                            "line": 16,
+                            "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "generateBrief()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 107,
+                    "desc": "市場調査 画面のメソッド generateBrief()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::generateBrief()",
+                            "sub": "Generate an evidence-backed market res...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 371,
+                            "desc": "Generate an evidence-backed market research brief and record it in decision_traces.",
+                            "children": [
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "AiModelSettings::summaryModel()",
+                                    "sub": "Resolves and persists runtime text-mod...",
+                                    "layer": "service",
+                                    "file": "app/Services/Ai/AiModelSettings.php",
+                                    "line": 36,
+                                    "desc": "Resolves and persists runtime text-model selections (D-0044).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "MarketBriefGenerator::schema()",
+                                    "sub": "Generates a structured solopreneur mar...",
+                                    "layer": "service",
+                                    "file": "app/Ai/Agents/MarketBriefGenerator.php",
+                                    "line": 28,
+                                    "desc": "Generates a structured solopreneur market research brief for a ResearchTheme (D-0050).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "DecisionRecorder::record()",
+                                    "sub": "The only write path to decision_traces...",
+                                    "layer": "service",
+                                    "file": "app/Services/ContextGraph/DecisionRecorder.php",
+                                    "line": 27,
+                                    "desc": "The only write path to decision_traces (contextGraph.md §3.3, D-0002).",
+                                    "children": [
+                                        {
+                                            "label": "decision_traces (DecisionTrace)",
+                                            "sub": "DB テーブル / Model",
+                                            "layer": "db",
+                                            "file": "app/Models/DecisionTrace.php",
+                                            "line": 21,
+                                            "desc": "A decision trace: the \"why\" behind every edge and AI judgement (contextGraph.md §3.3).",
+                                            "children": []
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "graph_edges (GraphEdge)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/GraphEdge.php",
+                                    "line": 16,
+                                    "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "PromptLibrary::version()",
+                                    "sub": "Loads prompt templates from resources/...",
+                                    "layer": "service",
+                                    "file": "app/Ai/PromptLibrary.php",
+                                    "line": 32,
+                                    "desc": "Loads prompt templates from resources/prompts/{name}.md.",
+                                    "children": []
+                                }
+                            ]
+                        },
+                        {
+                            "label": "research_themes (ResearchTheme)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/ResearchTheme.php",
+                            "line": 15,
+                            "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "selectBrief()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 131,
+                    "desc": "市場調査 画面のメソッド selectBrief()。",
+                    "children": []
+                },
+                {
+                    "label": "comparison()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 139,
+                    "desc": "市場調査 画面のメソッド comparison()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::compareThemes()",
+                            "sub": "Side-by-side comparison metrics for al...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 89,
+                            "desc": "Side-by-side comparison metrics for all (or filtered) market candidates.",
+                            "children": [
+                                {
+                                    "label": "KnowledgeQualityService::freshness()",
+                                    "sub": "Quality and freshness management for k...",
+                                    "layer": "service",
+                                    "file": "app/Services/Okf/KnowledgeQualityService.php",
+                                    "line": 87,
+                                    "desc": "Quality and freshness management for know-hows (OKF Stage 3: sources / verified / stale_after, D-0040).",
+                                    "children": [
+                                        {
+                                            "label": "knowhows (Knowhow)",
+                                            "sub": "DB テーブル / Model",
+                                            "layer": "db",
+                                            "file": "app/Models/Knowhow.php",
+                                            "line": 16,
+                                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                                            "children": []
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "sources (Source)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Source.php",
+                                    "line": 16,
+                                    "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "knowhows (Knowhow)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Knowhow.php",
+                                    "line": 16,
+                                    "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "graph_edges (GraphEdge)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/GraphEdge.php",
+                                    "line": 16,
+                                    "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "decision_traces (DecisionTrace)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/DecisionTrace.php",
+                                    "line": 21,
+                                    "desc": "A decision trace: the \"why\" behind every edge and AI judgement (contextGraph.md §3.3).",
+                                    "children": []
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "detail()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 145,
+                    "desc": "市場調査 画面のメソッド detail()。",
+                    "children": [
+                        {
+                            "label": "MarketResearchService::themeDetail()",
+                            "sub": "Detailed pain ranking, competitor weak...",
+                            "layer": "service",
+                            "file": "app/Services/MarketResearch/MarketResearchService.php",
+                            "line": 212,
+                            "desc": "Detailed pain ranking, competitor weakness matrix, quality alerts, and brief history for one theme.",
+                            "children": [
+                                {
+                                    "label": "research_themes (ResearchTheme)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/ResearchTheme.php",
+                                    "line": 15,
+                                    "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "KnowledgeQualityService::contradictedKnowhowIds()",
+                                    "sub": "Quality and freshness management for k...",
+                                    "layer": "service",
+                                    "file": "app/Services/Okf/KnowledgeQualityService.php",
+                                    "line": 336,
+                                    "desc": "Quality and freshness management for know-hows (OKF Stage 3: sources / verified / stale_after, D-0040).",
+                                    "children": [
+                                        {
+                                            "label": "DecisionRecorder::record()",
+                                            "sub": "The only write path to decision_traces...",
+                                            "layer": "service",
+                                            "file": "app/Services/ContextGraph/DecisionRecorder.php",
+                                            "line": 27,
+                                            "desc": "The only write path to decision_traces (contextGraph.md §3.3, D-0002).",
+                                            "children": [
+                                                {
+                                                    "label": "decision_traces (DecisionTrace)",
+                                                    "sub": "DB テーブル / Model",
+                                                    "layer": "db",
+                                                    "file": "app/Models/DecisionTrace.php",
+                                                    "line": 21,
+                                                    "desc": "A decision trace: the \"why\" behind every edge and AI judgement (contextGraph.md §3.3).",
+                                                    "children": []
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "label": "graph_edges (GraphEdge)",
+                                            "sub": "DB テーブル / Model",
+                                            "layer": "db",
+                                            "file": "app/Models/GraphEdge.php",
+                                            "line": 16,
+                                            "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                                            "children": []
+                                        },
+                                        {
+                                            "label": "knowhows (Knowhow)",
+                                            "sub": "DB テーブル / Model",
+                                            "layer": "db",
+                                            "file": "app/Models/Knowhow.php",
+                                            "line": 16,
+                                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                                            "children": []
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "KnowledgeQualityService::freshness()",
+                                    "sub": "Quality and freshness management for k...",
+                                    "layer": "service",
+                                    "file": "app/Services/Okf/KnowledgeQualityService.php",
+                                    "line": 87,
+                                    "desc": "Quality and freshness management for know-hows (OKF Stage 3: sources / verified / stale_after, D-0040).",
+                                    "children": [
+                                        {
+                                            "label": "knowhows (Knowhow)",
+                                            "sub": "DB テーブル / Model",
+                                            "layer": "db",
+                                            "file": "app/Models/Knowhow.php",
+                                            "line": 16,
+                                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                                            "children": []
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "knowhows (Knowhow)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Knowhow.php",
+                                    "line": 16,
+                                    "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "graph_edges (GraphEdge)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/GraphEdge.php",
+                                    "line": 16,
+                                    "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "sources (Source)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/Source.php",
+                                    "line": 16,
+                                    "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
+                                    "children": []
+                                },
+                                {
+                                    "label": "decision_traces (DecisionTrace)",
+                                    "sub": "DB テーブル / Model",
+                                    "layer": "db",
+                                    "file": "app/Models/DecisionTrace.php",
+                                    "line": 21,
+                                    "desc": "A decision trace: the \"why\" behind every edge and AI judgement (contextGraph.md §3.3).",
+                                    "children": []
+                                }
+                            ]
+                        },
+                        {
+                            "label": "research_themes (ResearchTheme)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/ResearchTheme.php",
+                            "line": 15,
+                            "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "activeBrief()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡research.blade.php",
+                    "line": 160,
+                    "desc": "市場調査 画面のメソッド activeBrief()。",
+                    "children": [
+                        {
+                            "label": "Display::status()",
+                            "sub": "Small formatting helpers shared by the...",
+                            "layer": "service",
+                            "file": "app/Support/Display.php",
+                            "line": 39,
+                            "desc": "Small formatting helpers shared by the Livewire pages.",
+                            "children": []
+                        },
+                        {
+                            "label": "Display::datetime()",
+                            "sub": "Stored UTC timestamp shown in config('...",
+                            "layer": "service",
+                            "file": "app/Support/Display.php",
+                            "line": 56,
+                            "desc": "Stored UTC timestamp shown in config('ctg.display_timezone').",
+                            "children": []
+                        },
+                        {
+                            "label": "Display::citations()",
+                            "sub": "Turn [K12] into a know-how link and [S...",
+                            "layer": "service",
+                            "file": "app/Support/Display.php",
+                            "line": 144,
+                            "desc": "Turn [K12] into a know-how link and [S34] into a link to its place in the source.",
+                            "children": []
+                        },
+                        {
+                            "label": "Display::markdown()",
+                            "sub": "Markdown from the AI, rendered without...",
+                            "layer": "service",
+                            "file": "app/Support/Display.php",
+                            "line": 131,
+                            "desc": "Markdown from the AI, rendered without raw HTML or unsafe links.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "関連 DB テーブル",
+                    "sub": "6 テーブル",
+                    "layer": "db",
+                    "file": "app/Models/DecisionTrace.php",
+                    "line": 1,
+                    "desc": "市場調査 画面および下位ジョブ・サービスが参照／更新する PostgreSQL テーブル一覧。",
+                    "children": [
+                        {
+                            "label": "decision_traces (DecisionTrace)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/DecisionTrace.php",
+                            "line": 21,
+                            "desc": "A decision trace: the \"why\" behind every edge and AI judgement (contextGraph.md §3.3).",
+                            "children": []
+                        },
+                        {
+                            "label": "graph_edges (GraphEdge)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/GraphEdge.php",
+                            "line": 16,
+                            "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                            "children": []
+                        },
+                        {
+                            "label": "knowhows (Knowhow)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Knowhow.php",
+                            "line": 16,
+                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                            "children": []
+                        },
+                        {
+                            "label": "research_themes (ResearchTheme)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/ResearchTheme.php",
+                            "line": 15,
+                            "desc": "A market candidate / research theme for solopreneur market comparison (D-0050).",
+                            "children": []
+                        },
+                        {
+                            "label": "sources (Source)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Source.php",
+                            "line": 16,
+                            "desc": "An ingested YouTube video, web page or LLM chat (contextGraph.md §3.1, D-0037).",
                             "children": []
                         },
                         {
@@ -4276,6 +4910,410 @@ const DATA = {
             ]
         },
         {
+            "label": "/maintenance メンテナンス",
+            "sub": "pages::maintenance",
+            "layer": "ui",
+            "file": "resources/views/pages/⚡maintenance.blade.php",
+            "line": 1,
+            "desc": "Livewire ページ（pages::maintenance）。ルート: /maintenance",
+            "children": [
+                {
+                    "label": "setTab()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 53,
+                    "desc": "メンテナンス 画面のメソッド setTab()。",
+                    "children": []
+                },
+                {
+                    "label": "toggleConceptEdges()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 58,
+                    "desc": "メンテナンス 画面のメソッド toggleConceptEdges()。",
+                    "children": []
+                },
+                {
+                    "label": "jumpToConcept()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 64,
+                    "desc": "メンテナンス 画面のメソッド jumpToConcept()。",
+                    "children": [
+                        {
+                            "label": "concepts (Concept)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Concept.php",
+                            "line": 15,
+                            "desc": "A concept, tool, person, organization or method (contextGraph.md §3.1).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "updatedTab()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 77,
+                    "desc": "メンテナンス 画面のメソッド updatedTab()。",
+                    "children": []
+                },
+                {
+                    "label": "refreshMindmap()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 84,
+                    "desc": "メンテナンス 画面のメソッド refreshMindmap()。",
+                    "children": [
+                        {
+                            "label": "MindmapGenerator::generate()",
+                            "sub": "Generate both Markdown and interactive...",
+                            "layer": "service",
+                            "file": "app/Services/Docs/MindmapGenerator.php",
+                            "line": 54,
+                            "desc": "Generate both Markdown and interactive HTML mind maps.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "startCloudflared()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 92,
+                    "desc": "メンテナンス 画面のメソッド startCloudflared()。",
+                    "children": [
+                        {
+                            "label": "TunnelManager::start()",
+                            "sub": "Start cloudflared in the background if...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelManager.php",
+                            "line": 75,
+                            "desc": "Start cloudflared in the background if not already running, and wait briefly for its public URL.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "stopCloudflared()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 109,
+                    "desc": "メンテナンス 画面のメソッド stopCloudflared()。",
+                    "children": [
+                        {
+                            "label": "TunnelManager::stop()",
+                            "sub": "Stop a cloudflared process started by...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelManager.php",
+                            "line": 134,
+                            "desc": "Stop a cloudflared process started by this manager.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "refreshTunnelStatus()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 117,
+                    "desc": "メンテナンス 画面のメソッド refreshTunnelStatus()。",
+                    "children": []
+                },
+                {
+                    "label": "sendTunnelUrlEmail()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 123,
+                    "desc": "メンテナンス 画面のメソッド sendTunnelUrlEmail()。",
+                    "children": [
+                        {
+                            "label": "TunnelUrlNotifier::send()",
+                            "sub": "Resolves the active Cloudflare Quick T...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelUrlNotifier.php",
+                            "line": 170,
+                            "desc": "Resolves the active Cloudflare Quick Tunnel URL and emails it to the operator.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "sendTunnelUrlLine()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 136,
+                    "desc": "メンテナンス 画面のメソッド sendTunnelUrlLine()。",
+                    "children": [
+                        {
+                            "label": "LineTunnelNotifier::send()",
+                            "sub": "Push the resolved Quick Tunnel URL to...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/LineTunnelNotifier.php",
+                            "line": 66,
+                            "desc": "Push the resolved Quick Tunnel URL to the operator's LINE account.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "tunnelStatus()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 151,
+                    "desc": "メンテナンス 画面のメソッド tunnelStatus()。",
+                    "children": [
+                        {
+                            "label": "TunnelManager::status()",
+                            "sub": "running: bool,",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelManager.php",
+                            "line": 54,
+                            "desc": "running: bool,",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "mailDiagnostics()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 157,
+                    "desc": "メンテナンス 画面のメソッド mailDiagnostics()。",
+                    "children": [
+                        {
+                            "label": "TunnelUrlNotifier::diagnoseMailConfig()",
+                            "sub": "Inspect current Laravel mail configura...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelUrlNotifier.php",
+                            "line": 86,
+                            "desc": "Inspect current Laravel mail configuration for Method A (SMTP) and return actionable checks.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "lineDiagnostics()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 163,
+                    "desc": "メンテナンス 画面のメソッド lineDiagnostics()。",
+                    "children": [
+                        {
+                            "label": "LineTunnelNotifier::diagnoseLineConfig()",
+                            "sub": "Inspect LINE Messaging API configurati...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/LineTunnelNotifier.php",
+                            "line": 27,
+                            "desc": "Inspect LINE Messaging API configuration without exposing secret token values.",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "mindmapInfo()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 169,
+                    "desc": "メンテナンス 画面のメソッド mindmapInfo()。",
+                    "children": [
+                        {
+                            "label": "Display::datetime()",
+                            "sub": "Stored UTC timestamp shown in config('...",
+                            "layer": "service",
+                            "file": "app/Support/Display.php",
+                            "line": 56,
+                            "desc": "Stored UTC timestamp shown in config('ctg.display_timezone').",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "conceptCounts()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 182,
+                    "desc": "メンテナンス 画面のメソッド conceptCounts()。",
+                    "children": [
+                        {
+                            "label": "concepts (Concept)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Concept.php",
+                            "line": 15,
+                            "desc": "A concept, tool, person, organization or method (contextGraph.md §3.1).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "concepts()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 197,
+                    "desc": "メンテナンス 画面のメソッド concepts()。",
+                    "children": [
+                        {
+                            "label": "concepts (Concept)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Concept.php",
+                            "line": 15,
+                            "desc": "A concept, tool, person, organization or method (contextGraph.md §3.1).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "expandedConceptEdges()",
+                    "sub": "Active edges connected to the currentl...",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 236,
+                    "desc": "Active edges connected to the currently expanded concept row.",
+                    "children": [
+                        {
+                            "label": "graph_edges (GraphEdge)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/GraphEdge.php",
+                            "line": 16,
+                            "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "masterSummary()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 295,
+                    "desc": "メンテナンス 画面のメソッド masterSummary()。",
+                    "children": [
+                        {
+                            "label": "AiModelSettings::summaryModel()",
+                            "sub": "Resolves and persists runtime text-mod...",
+                            "layer": "service",
+                            "file": "app/Services/Ai/AiModelSettings.php",
+                            "line": 36,
+                            "desc": "Resolves and persists runtime text-model selections (D-0044).",
+                            "children": []
+                        },
+                        {
+                            "label": "relation_types (RelationType)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/RelationType.php",
+                            "line": 16,
+                            "desc": "Relation vocabulary, an emergent schema (contextGraph.md §3.2).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "okfSummary()",
+                    "sub": "Livewire アクション",
+                    "layer": "livewire",
+                    "file": "resources/views/pages/⚡maintenance.blade.php",
+                    "line": 314,
+                    "desc": "メンテナンス 画面のメソッド okfSummary()。",
+                    "children": [
+                        {
+                            "label": "OkfExporter::baseDirectory()",
+                            "sub": "Exports ctg_1 context graph data into...",
+                            "layer": "service",
+                            "file": "app/Services/Okf/OkfExporter.php",
+                            "line": 31,
+                            "desc": "Exports ctg_1 context graph data into OKF (Open Knowledge Format v0.3) files (D-0038).",
+                            "children": []
+                        },
+                        {
+                            "label": "OkfImporter::discoverFiles()",
+                            "sub": "Discover `.okf.md` files from a single...",
+                            "layer": "service",
+                            "file": "app/Services/Okf/OkfImporter.php",
+                            "line": 50,
+                            "desc": "Discover `.okf.md` files from a single file path or recursively under a directory.",
+                            "children": []
+                        },
+                        {
+                            "label": "knowhows (Knowhow)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Knowhow.php",
+                            "line": 16,
+                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "関連 DB テーブル",
+                    "sub": "4 テーブル",
+                    "layer": "db",
+                    "file": "app/Models/Concept.php",
+                    "line": 1,
+                    "desc": "メンテナンス 画面および下位ジョブ・サービスが参照／更新する PostgreSQL テーブル一覧。",
+                    "children": [
+                        {
+                            "label": "concepts (Concept)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Concept.php",
+                            "line": 15,
+                            "desc": "A concept, tool, person, organization or method (contextGraph.md §3.1).",
+                            "children": []
+                        },
+                        {
+                            "label": "graph_edges (GraphEdge)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/GraphEdge.php",
+                            "line": 16,
+                            "desc": "An edge of the context graph (contextGraph.md §3.2).",
+                            "children": []
+                        },
+                        {
+                            "label": "knowhows (Knowhow)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/Knowhow.php",
+                            "line": 16,
+                            "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                            "children": []
+                        },
+                        {
+                            "label": "relation_types (RelationType)",
+                            "sub": "DB テーブル / Model",
+                            "layer": "db",
+                            "file": "app/Models/RelationType.php",
+                            "line": 16,
+                            "desc": "Relation vocabulary, an emergent schema (contextGraph.md §3.2).",
+                            "children": []
+                        }
+                    ]
+                }
+            ]
+        },
+        {
             "label": "ファイル配信 Controller",
             "sub": "app/Http/Controllers/*",
             "layer": "ui",
@@ -4298,6 +5336,25 @@ const DATA = {
                             "file": "app/Models/Knowhow.php",
                             "line": 16,
                             "desc": "Reusable know-how: the main node of the context graph (contextGraph.md §3.1).",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "MindmapController::show()",
+                    "sub": "Controller エンドポイント",
+                    "layer": "action",
+                    "file": "app/Http/Controllers/MindmapController.php",
+                    "line": 14,
+                    "desc": "Serves docs/ctg1_mindmap.html for the /maintenance architecture viewer.",
+                    "children": [
+                        {
+                            "label": "MindmapGenerator::generate()",
+                            "sub": "Generate both Markdown and interactive...",
+                            "layer": "service",
+                            "file": "app/Services/Docs/MindmapGenerator.php",
+                            "line": 54,
+                            "desc": "Generate both Markdown and interactive HTML mind maps.",
                             "children": []
                         }
                     ]
@@ -4456,7 +5513,7 @@ const DATA = {
             ]
         },
         {
-            "label": "Artisan CLI（10 コマンド）",
+            "label": "Artisan CLI（11 コマンド）",
             "sub": "app/Console/Commands/*",
             "layer": "cli",
             "file": "app/Console/Commands/AnalyzeCommand.php",
@@ -4546,7 +5603,7 @@ const DATA = {
                                             "sub": "Summarizes a video, web page or LLM ch...",
                                             "layer": "service",
                                             "file": "app/Ai/Agents/VideoSummarizer.php",
-                                            "line": 34,
+                                            "line": 46,
                                             "desc": "Summarizes a video, web page or LLM chat and extracts know-how and concepts (contextGraph.md §4.4).",
                                             "children": []
                                         },
@@ -4619,7 +5676,7 @@ const DATA = {
                                             "sub": "Decides what may be applied automatica...",
                                             "layer": "service",
                                             "file": "app/Services/ContextGraph/PolicyGate.php",
-                                            "line": 43,
+                                            "line": 53,
                                             "desc": "Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005, P-010).",
                                             "children": []
                                         },
@@ -5254,7 +6311,7 @@ const DATA = {
                                     "sub": "Decides what may be applied automatica...",
                                     "layer": "service",
                                     "file": "app/Services/ContextGraph/PolicyGate.php",
-                                    "line": 43,
+                                    "line": 53,
                                     "desc": "Decides what may be applied automatically (contextGraph.md §5, P-002 – P-005, P-010).",
                                     "children": []
                                 },
@@ -5426,6 +6483,34 @@ const DATA = {
                             "file": "app/Services/ContextGraph/Embedder.php",
                             "line": 22,
                             "desc": "Single place that turns text into vectors, always with the provider, model",
+                            "children": []
+                        }
+                    ]
+                },
+                {
+                    "label": "ctg:send-tunnel-url → SendTunnelUrlCommand::handle()",
+                    "sub": "Resolves the active Cloudflare Quick T...",
+                    "layer": "cli",
+                    "file": "app/Console/Commands/SendTunnelUrlCommand.php",
+                    "line": 22,
+                    "desc": "Resolves the active Cloudflare Quick Tunnel URL and emails it to the operator.",
+                    "children": [
+                        {
+                            "label": "TunnelUrlNotifier::resolveUrl()",
+                            "sub": "Resolve the public tunnel URL from an...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelUrlNotifier.php",
+                            "line": 21,
+                            "desc": "Resolve the public tunnel URL from an explicit value or cloudflared's /quicktunnel endpoint.",
+                            "children": []
+                        },
+                        {
+                            "label": "TunnelUrlNotifier::send()",
+                            "sub": "Resolves the active Cloudflare Quick T...",
+                            "layer": "service",
+                            "file": "app/Services/Tunnel/TunnelUrlNotifier.php",
+                            "line": 170,
+                            "desc": "Resolves the active Cloudflare Quick Tunnel URL and emails it to the operator.",
                             "children": []
                         }
                     ]

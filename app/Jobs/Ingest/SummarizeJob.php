@@ -49,7 +49,7 @@ class SummarizeJob implements ShouldQueue
 
         $model = app(AiModelSettings::class)->summaryModel();
         $summarizerKind = $source->usesParagraphPositions() ? ($source->isYoutube() ? 'web' : $source->kind) : 'youtube';
-        $response = (new VideoSummarizer($summarizerKind))->prompt(
+        $response = (new VideoSummarizer($summarizerKind, $source->genre))->prompt(
             $this->buildPrompt($source, $segments),
             provider: config('ctg.text_provider'),
             model: $model,
@@ -70,6 +70,7 @@ class SummarizeJob implements ShouldQueue
         return implode("\n", [
             "タイトル: {$source->title}",
             ($source->isYoutube() ? 'チャンネル' : 'サイト名').": {$source->channel}",
+            ...($source->genre !== null ? ["ジャンル: {$source->genreLabel()}"] : []),
             '説明文の冒頭: '.mb_substr((string) ($source->metadata['description'] ?? ''), 0, 500),
             ...($source->isYoutube() && ! $usesParagraphs ? ["字幕の言語: {$source->language}（{$source->transcript_kind}）"] : []),
             '',
@@ -111,7 +112,7 @@ class SummarizeJob implements ShouldQueue
             subject: $summary,
             rationale: sprintf('%s %d セグメント（推定 %d トークン、%s）から要約 v%d を生成した。論点 %d 件。', $source->isYoutube() ? '字幕' : '本文', $segments->count(), $tokens, implode(' / ', array_filter([$source->language, $source->transcript_kind])), $version, count($summary->key_points)),
             outcome: 'applied',
-            inputs: ['source_id' => $source->id, 'segment_count' => $segments->count(), 'token_estimate' => $tokens, 'version' => $version],
+            inputs: ['source_id' => $source->id, 'genre' => $source->genre, 'segment_count' => $segments->count(), 'token_estimate' => $tokens, 'version' => $version],
             policyIds: ['P-006'],
             model: $model,
             promptVersion: $promptVersion,
@@ -157,6 +158,7 @@ class SummarizeJob implements ShouldQueue
                 'knowhow_ids' => array_values(array_map(fn (Knowhow $k) => $k->id, $knowhows)),
                 'confidences' => array_values(array_map(fn (Knowhow $k) => $k->confidence, $knowhows)),
                 'summary_id' => $summary->id,
+                'genre' => $source->genre,
             ],
             policyIds: ['P-006', 'P-007'],
             model: $model,

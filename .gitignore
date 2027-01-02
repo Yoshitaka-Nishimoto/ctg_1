@@ -29,6 +29,8 @@ Thumbs.db
 
 storage/app/private/yt/
 storage/app/private/okf/
+storage/app/private/bin/
+storage/app/private/tunnel/
 .envbak
 .env.*.bak
 .env.bak*

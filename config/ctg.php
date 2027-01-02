@@ -90,6 +90,12 @@ return [
             '運用' => 180,
             '学習法' => 365,
             '設計' => 365,
+            // D-0049: MarketResearch Phase 1 categories
+            '顧客ペイン' => 180,
+            '競合・代替手段' => 60,
+            '価格・支払意欲' => 60,
+            '市場トレンド・規制' => 90,
+            '獲得チャネル' => 120,
         ],
     ],
 
@@ -97,6 +103,21 @@ return [
     'learning' => [
         'inject_into_assessments' => (bool) env('CTG_LEARNING_INJECT_ASSESSMENTS', true),
         'max_lessons_per_prompt' => (int) env('CTG_LEARNING_MAX_LESSONS', 3),
+    ],
+
+    // Cloudflare Quick Tunnel management & URL email notification (ctg:send-tunnel-url, /maintenance?tab=settings)
+    'tunnel' => [
+        'notify_to' => env('CTG_TUNNEL_NOTIFY_TO', 'nisimo240@gmail.com'),
+        'metrics_url' => env('CTG_TUNNEL_METRICS_URL') ?: null,
+        'binary' => env('CTG_CLOUDFLARED_BINARY') ?: null,
+        'target_url' => env('CTG_TUNNEL_TARGET_URL', env('LARAVEL_SAIL') ? 'http://127.0.0.1:80' : 'http://localhost:8081'),
+        'metrics_address' => env('CTG_TUNNEL_METRICS_ADDRESS', '127.0.0.1:20241'),
+    ],
+
+    // LINE Messaging API push notification (scripts/tunnel.sh, /maintenance?tab=settings)
+    'line' => [
+        'channel_access_token' => env('LINE_CHANNEL_ACCESS_TOKEN') ?: null,
+        'operator_user_id' => env('LINE_OPERATOR_USER_ID') ?: null,
     ],
 
     // Bump whenever prompts or policies change (contextGraph.md §5)
@@ -111,6 +132,8 @@ return [
     // v10 (D-0040): knowledge_answerer receives verified / freshness labels on know-how
     // v11 (D-0041): impact_assessor prompts incorporate past execution outcomes and calibration lessons
     // v12 (D-0045): summarizer prompts support Markdown tables and Mermaid diagrams for summaries and know-how
-    'prompt_version' => 'v12',
+    // v13 (D-0049): market_research genre adds dedicated extraction perspective for solopreneur market research
+    // v14 (D-0050): MarketBriefGenerator prompt for theme-level solopreneur market research briefs
+    'prompt_version' => 'v14',
 
 ];

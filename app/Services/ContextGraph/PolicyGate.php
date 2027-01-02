@@ -21,7 +21,17 @@ class PolicyGate
      * Core relations that make sense between two know-hows (D-0020). Accepted (human-adopted)
      * relations are also allowed, since they were proposed from know-how pairs.
      */
-    public const KNOWHOW_PAIR_RELATIONS = ['supports', 'extends', 'prerequisite_of', 'contradicts', 'duplicate_of'];
+    public const KNOWHOW_PAIR_RELATIONS = [
+        'supports',
+        'extends',
+        'prerequisite_of',
+        'contradicts',
+        'duplicate_of',
+        // D-0049: MarketResearch Phase 1 relations (review required to build founder precedents)
+        'solves_pain',
+        'competes_with',
+        'evidences_demand',
+    ];
 
     /** Core relations whose endpoints are not two know-hows (contextGraph.md §3.2). */
     public const NOT_FOR_KNOWHOW_PAIRS = ['extracted_from', 'summarized_as', 'mentions', 'related_to', 'example_of'];

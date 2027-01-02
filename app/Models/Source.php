@@ -19,6 +19,7 @@ class Source extends Model
 
     public const GENRES = [
         'ai' => 'AI関連',
+        'market_research' => '市場調査',
         'video' => '動画関連',
         'investment' => '投資',
         'health' => '健康',
@@ -72,6 +73,11 @@ class Source extends Model
         return $this->belongsTo(User::class, 'submitted_by');
     }
 
+    public function researchTheme(): BelongsTo
+    {
+        return $this->belongsTo(ResearchTheme::class);
+    }
+
     public function isRunning(): bool
     {
         return in_array($this->status, self::RUNNING_STATUSES, true);
@@ -86,6 +92,11 @@ class Source extends Model
     public function isYoutube(): bool
     {
         return $this->kind === 'youtube';
+    }
+
+    public function isMarketResearch(): bool
+    {
+        return $this->genre === 'market_research';
     }
 
     public function kindLabel(): string
